@@ -1,0 +1,184 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="1293" viewBox="0 0 680 1293" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" xmlns:c2pa="http://c2pa.org/manifest">
+  <title>AOL Agentic Deep Research Engine: updated end-to-end flow</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .h{font-size:14px;font-weight:600}
+      .s{font-size:11.5px}
+      .lbl{font-size:12px;fill:#5F5E5A}
+      .pu rect.b{fill:#EEEDFE;stroke:#AFA9EC}.pu .h{fill:#3C3489}.pu .s{fill:#534AB7}
+      .te rect.b{fill:#E1F5EE;stroke:#5DCAA5}.te .h{fill:#085041}.te .s{fill:#0F6E56}
+      .gr rect.b{fill:#F1EFE8;stroke:#B4B2A9}.gr .h{fill:#2C2C2A}.gr .s{fill:#5F5E5A}
+      .wh rect.b{fill:#FFFFFF;stroke:#B4B2A9}.wh .h{fill:#2C2C2A}.wh .s{fill:#5F5E5A}
+      .tag rect{fill:#FAECE7;stroke:#D85A30;stroke-width:0.75}.tag text{font-size:10.5px;fill:#712B13;font-weight:600}
+      .arr{stroke:#888780;stroke-width:1.4;fill:none}
+      .dash{stroke:#888780;stroke-width:1;fill:none;stroke-dasharray:4 3}
+    </style>
+  </defs>
+  <rect width="680" height="1293" fill="#FFFFFF"/>
+
+  <!-- Intake -->
+  <g class="wh"><rect class="b" x="250" y="20" width="180" height="40" rx="8"/>
+    <text class="h" x="340" y="40" text-anchor="middle" dominant-baseline="central">Your question</text></g>
+  <line x1="340" y1="60" x2="340" y2="78" class="arr" marker-end="url(#a)"/>
+
+  <g class="pu"><rect class="b" x="190" y="80" width="300" height="52" rx="8"/>
+    <text class="h" x="340" y="98" text-anchor="middle" dominant-baseline="central">Fill slots</text>
+    <text class="s" x="340" y="117" text-anchor="middle" dominant-baseline="central">Template, context, memory, quick search</text></g>
+  <g class="tag"><rect x="450" y="86" width="34" height="16" rx="8"/><text x="467" y="94" text-anchor="middle" dominant-baseline="central">new</text></g>
+  <line x1="340" y1="132" x2="340" y2="148" class="arr" marker-end="url(#a)"/>
+
+  <g class="pu"><rect class="b" x="190" y="150" width="300" height="52" rx="8"/>
+    <text class="h" x="340" y="168" text-anchor="middle" dominant-baseline="central">Research brief + angles</text>
+    <text class="s" x="340" y="187" text-anchor="middle" dominant-baseline="central">Guesses shown, max 3 questions</text></g>
+  <g class="tag"><rect x="450" y="156" width="34" height="16" rx="8"/><text x="467" y="164" text-anchor="middle" dominant-baseline="central">new</text></g>
+  <line x1="340" y1="202" x2="340" y2="218" class="arr" marker-end="url(#a)"/>
+
+  <g class="wh"><rect class="b" x="190" y="220" width="300" height="52" rx="8"/>
+    <text class="h" x="340" y="238" text-anchor="middle" dominant-baseline="central">Human confirms</text>
+    <text class="s" x="340" y="257" text-anchor="middle" dominant-baseline="central">One round; batch jobs use defaults</text></g>
+  <g class="tag"><rect x="450" y="226" width="34" height="16" rx="8"/><text x="467" y="234" text-anchor="middle" dominant-baseline="central">new</text></g>
+  <path d="M490 252 L530 252 L530 176 L492 176" class="dash" marker-end="url(#a)"/>
+  <text class="lbl" x="538" y="214" dominant-baseline="central">Edit</text>
+  <line x1="340" y1="272" x2="340" y2="288" class="arr" marker-end="url(#a)"/>
+
+  <g class="gr"><rect class="b" x="190" y="290" width="300" height="52" rx="8"/>
+    <text class="h" x="340" y="308" text-anchor="middle" dominant-baseline="central">Plan check</text>
+    <text class="s" x="340" y="327" text-anchor="middle" dominant-baseline="central">Traceable, no overlap, answerable</text></g>
+  <g class="tag"><rect x="450" y="296" width="34" height="16" rx="8"/><text x="467" y="304" text-anchor="middle" dominant-baseline="central">new</text></g>
+  <line x1="340" y1="342" x2="340" y2="368" class="arr" marker-end="url(#a)"/>
+
+  <!-- Research loop -->
+  <rect x="30" y="370" width="620" height="340" rx="12" fill="#FAFAF7" stroke="#D3D1C7"/>
+  <text class="lbl" x="636" y="384" text-anchor="end" dominant-baseline="central">Research loop: stale or missing angles · deep: one sub-agent per angle</text>
+
+  <g class="pu"><rect class="b" x="90" y="400" width="210" height="48" rx="8"/>
+    <text class="h" x="195" y="416" text-anchor="middle" dominant-baseline="central">Think</text>
+    <text class="s" x="195" y="434" text-anchor="middle" dominant-baseline="central">Agent model picks tools</text></g>
+  <line x1="195" y1="448" x2="195" y2="468" class="arr" marker-end="url(#a)"/>
+
+  <g class="te"><rect class="b" x="90" y="470" width="210" height="48" rx="8"/>
+    <text class="h" x="195" y="486" text-anchor="middle" dominant-baseline="central">Act</text>
+    <text class="s" x="195" y="504" text-anchor="middle" dominant-baseline="central">Up to 5 tools in parallel</text></g>
+  <g class="tag"><rect x="238" y="462" width="56" height="16" rx="8"/><text x="266" y="470" text-anchor="middle" dominant-baseline="central">changed</text></g>
+  <line x1="195" y1="518" x2="195" y2="538" class="arr" marker-end="url(#a)"/>
+
+  <g class="wh"><rect class="b" x="90" y="540" width="210" height="48" rx="8"/>
+    <text class="h" x="195" y="556" text-anchor="middle" dominant-baseline="central">Observe</text>
+    <text class="s" x="195" y="574" text-anchor="middle" dominant-baseline="central">Read results, save facts</text></g>
+  <line x1="195" y1="588" x2="195" y2="608" class="arr" marker-end="url(#a)"/>
+
+  <g class="wh"><rect class="b" x="90" y="610" width="210" height="56" rx="8"/>
+    <text class="h" x="195" y="628" text-anchor="middle" dominant-baseline="central">Covered per angle?</text>
+    <text class="s" x="195" y="648" text-anchor="middle" dominant-baseline="central">Gaps get 1 extra round, never 2</text></g>
+  <g class="tag"><rect x="238" y="602" width="56" height="16" rx="8"/><text x="266" y="610" text-anchor="middle" dominant-baseline="central">changed</text></g>
+
+  <path d="M90 638 L60 638 L60 424 L88 424" class="arr" marker-end="url(#a)"/>
+  <text class="lbl" x="66" y="626" dominant-baseline="central">no</text>
+
+  <!-- Tools -->
+  <line x1="300" y1="494" x2="350" y2="421" class="dash"/>
+  <line x1="300" y1="494" x2="350" y2="483" class="dash"/>
+  <line x1="300" y1="494" x2="350" y2="545" class="dash"/>
+  <line x1="300" y1="494" x2="350" y2="607" class="dash"/>
+  <line x1="300" y1="494" x2="350" y2="669" class="dash"/>
+
+  <g class="te"><rect class="b" x="350" y="395" width="280" height="52" rx="8"/>
+    <text class="h" x="362" y="413" dominant-baseline="central">Search · Tavily</text>
+    <text class="s" x="362" y="432" dominant-baseline="central">Finds pages: titles, links, snippets</text></g>
+  <g class="te"><rect class="b" x="350" y="457" width="280" height="52" rx="8"/>
+    <text class="h" x="362" y="475" dominant-baseline="central">Read fast · httpx</text>
+    <text class="s" x="362" y="494" dominant-baseline="central">Clean page text, preview + links</text></g>
+  <g class="te"><rect class="b" x="350" y="519" width="280" height="52" rx="8"/>
+    <text class="h" x="362" y="537" dominant-baseline="central">Browser · Playwright</text>
+    <text class="s" x="362" y="556" dominant-baseline="central">JavaScript-heavy pages</text></g>
+  <g class="te"><rect class="b" x="350" y="581" width="280" height="52" rx="8"/>
+    <text class="h" x="362" y="599" dominant-baseline="central">Pull facts · cheap LLM</text>
+    <text class="s" x="362" y="618" dominant-baseline="central">Exact quote + source score</text></g>
+  <g class="tag"><rect x="568" y="587" width="56" height="16" rx="8"/><text x="596" y="595" text-anchor="middle" dominant-baseline="central">changed</text></g>
+  <g class="te"><rect class="b" x="350" y="643" width="280" height="52" rx="8"/>
+    <text class="h" x="362" y="661" dominant-baseline="central">Check coverage · cheap LLM</text>
+    <text class="s" x="362" y="680" dominant-baseline="central">Answered / thin / conflict / empty</text></g>
+  <g class="tag"><rect x="568" y="649" width="56" height="16" rx="8"/><text x="596" y="657" text-anchor="middle" dominant-baseline="central">changed</text></g>
+
+  <path d="M195 666 L195 722 L340 722 L340 739" class="arr" marker-end="url(#a)"/>
+  <text class="lbl" x="203" y="688" dominant-baseline="central">yes</text>
+
+  <!-- Angle notes -->
+  <g class="wh"><rect class="b" x="150" y="741" width="380" height="58" rx="8"/>
+    <text class="h" x="340" y="759" text-anchor="middle" dominant-baseline="central">Angle notes (hand-off to writer)</text>
+    <text class="s" x="340" y="779" text-anchor="middle" dominant-baseline="central">Per angle: takeaway · cited facts · inferences · gaps</text></g>
+  <g class="tag"><rect x="490" y="733" width="34" height="16" rx="8"/><text x="507" y="741" text-anchor="middle" dominant-baseline="central">new</text></g>
+  <line x1="340" y1="799" x2="340" y2="811" class="arr" marker-end="url(#a)"/>
+
+  <!-- Write -->
+  <g class="pu"><rect class="b" x="190" y="813" width="300" height="56" rx="8"/>
+    <text class="h" x="340" y="831" text-anchor="middle" dominant-baseline="central">Write report</text>
+    <text class="s" x="340" y="851" text-anchor="middle" dominant-baseline="central">Facts / inferences / recommendations</text></g>
+  <g class="tag"><rect x="428" y="819" width="56" height="16" rx="8"/><text x="456" y="827" text-anchor="middle" dominant-baseline="central">changed</text></g>
+  <line x1="340" y1="869" x2="340" y2="891" class="arr" marker-end="url(#a)"/>
+
+  <!-- Verify -->
+  <rect x="30" y="893" width="600" height="110" rx="12" fill="#FFFFFF" stroke="#B4B2A9"/>
+  <text x="46" y="912" font-size="13" font-weight="600" fill="#2C2C2A" dominant-baseline="central">Verify claims</text>
+  <text class="lbl" x="614" y="912" text-anchor="end" dominant-baseline="central">every sentence, cheapest check first</text>
+
+  <g class="gr"><rect class="b" x="50" y="928" width="130" height="58" rx="8"/>
+    <text class="h" x="115" y="946" text-anchor="middle" dominant-baseline="central">Citations</text>
+    <text class="s" x="115" y="966" text-anchor="middle" dominant-baseline="central">Code: fact IDs exist?</text></g>
+  <g class="gr"><rect class="b" x="195" y="928" width="130" height="58" rx="8"/>
+    <text class="h" x="260" y="946" text-anchor="middle" dominant-baseline="central">Numbers, names</text>
+    <text class="s" x="260" y="966" text-anchor="middle" dominant-baseline="central">Code: match quotes?</text></g>
+  <g class="pu"><rect class="b" x="340" y="928" width="130" height="58" rx="8"/>
+    <text class="h" x="405" y="946" text-anchor="middle" dominant-baseline="central">NLI model</text>
+    <text class="s" x="405" y="966" text-anchor="middle" dominant-baseline="central">Small, runs on CPU</text></g>
+  <g class="pu"><rect class="b" x="485" y="928" width="130" height="58" rx="8"/>
+    <text class="h" x="550" y="946" text-anchor="middle" dominant-baseline="central">LLM judge</text>
+    <text class="s" x="550" y="966" text-anchor="middle" dominant-baseline="central">Unclear ones only</text></g>
+  <line x1="180" y1="957" x2="193" y2="957" class="arr" marker-end="url(#a)"/>
+  <line x1="325" y1="957" x2="338" y2="957" class="arr" marker-end="url(#a)"/>
+  <line x1="470" y1="957" x2="483" y2="957" class="arr" marker-end="url(#a)"/>
+
+  <!-- Outcomes -->
+  <line x1="340" y1="1003" x2="140" y2="1026" class="arr" marker-end="url(#a)"/>
+  <line x1="340" y1="1003" x2="340" y2="1026" class="arr" marker-end="url(#a)"/>
+  <line x1="340" y1="1003" x2="540" y2="1026" class="arr" marker-end="url(#a)"/>
+
+  <g class="te"><rect class="b" x="60" y="1028" width="160" height="52" rx="8"/>
+    <text class="h" x="140" y="1046" text-anchor="middle" dominant-baseline="central">Keep</text>
+    <text class="s" x="140" y="1065" text-anchor="middle" dominant-baseline="central">Supported by quote</text></g>
+  <g class="gr"><rect class="b" x="260" y="1028" width="160" height="52" rx="8"/>
+    <text class="h" x="340" y="1046" text-anchor="middle" dominant-baseline="central">Remove</text>
+    <text class="s" x="340" y="1065" text-anchor="middle" dominant-baseline="central">Unsupported or wrong</text></g>
+  <g class="gr"><rect class="b" x="460" y="1028" width="160" height="52" rx="8"/>
+    <text class="h" x="540" y="1046" text-anchor="middle" dominant-baseline="central">Rewrite once</text>
+    <text class="s" x="540" y="1065" text-anchor="middle" dominant-baseline="central">Back to writer, re-verified</text></g>
+  <g class="tag"><rect x="558" y="1020" width="56" height="16" rx="8"/><text x="586" y="1028" text-anchor="middle" dominant-baseline="central">changed</text></g>
+  <path d="M620 1054 L655 1054 L655 841 L492 841" class="dash" marker-end="url(#a)"/>
+
+  <path d="M140 1080 L140 1093 L340 1093" class="arr"/>
+  <line x1="340" y1="1080" x2="340" y2="1106" class="arr" marker-end="url(#a)"/>
+
+  <!-- Brief check + save -->
+  <g class="pu"><rect class="b" x="190" y="1108" width="300" height="52" rx="8"/>
+    <text class="h" x="340" y="1126" text-anchor="middle" dominant-baseline="central">Brief check</text>
+    <text class="s" x="340" y="1145" text-anchor="middle" dominant-baseline="central">Serves the confirmed purpose?</text></g>
+  <g class="tag"><rect x="450" y="1114" width="34" height="16" rx="8"/><text x="467" y="1122" text-anchor="middle" dominant-baseline="central">new</text></g>
+  <line x1="340" y1="1160" x2="340" y2="1176" class="arr" marker-end="url(#a)"/>
+
+  <g class="wh"><rect class="b" x="170" y="1178" width="340" height="62" rx="8"/>
+    <text class="h" x="340" y="1195" text-anchor="middle" dominant-baseline="central">Save + learn</text>
+    <text class="s" x="340" y="1213" text-anchor="middle" dominant-baseline="central">Supabase: report, facts, RAG index, run log</text>
+    <text class="s" x="340" y="1229" text-anchor="middle" dominant-baseline="central">Angle stats; weak reports flagged for review</text></g>
+  <g class="tag"><rect x="448" y="1184" width="56" height="16" rx="8"/><text x="476" y="1192" text-anchor="middle" dominant-baseline="central">changed</text></g>
+
+  <!-- Legend -->
+  <g class="pu"><rect class="b" x="40" y="1264" width="12" height="12" rx="2"/></g><text class="lbl" x="58" y="1270" dominant-baseline="central">LLM step</text>
+  <g class="te"><rect class="b" x="140" y="1264" width="12" height="12" rx="2"/></g><text class="lbl" x="158" y="1270" dominant-baseline="central">Tool / action</text>
+  <g class="gr"><rect class="b" x="260" y="1264" width="12" height="12" rx="2"/></g><text class="lbl" x="278" y="1270" dominant-baseline="central">Code check</text>
+  <g class="wh"><rect class="b" x="370" y="1264" width="12" height="12" rx="2"/></g><text class="lbl" x="388" y="1270" dominant-baseline="central">Fixed step</text>
+  <g class="tag"><rect x="470" y="1262" width="34" height="16" rx="8"/><text x="487" y="1270" text-anchor="middle" dominant-baseline="central">new</text></g>
+  <text class="lbl" x="510" y="1270" dominant-baseline="central">vs. current PRD diagram</text>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTo0YmQ1YmVjNC01NTg0LTRkOGEtOWRmMy1hNDc3ZjJmY2E5OGIAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaEzzkL7onV3V7m1bxAVkjTcAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDoxNzIyMzBiYi1kOTQ2LTQ2NTEtOWFhYS04NjI4OTI5YzllZmRscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNoGlZcrD33NPloo4WAWRDsTwAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFggXoQ5ezRqt+nAFwPW2sUwTHqZHkOVwAUjSW5XKaPZCnakZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaBH31hQ+dcY01FxsuanRW2IAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYINmIPSOaahZfDxalcdgszbZucAFgaMI/Mk/nSLh4ou5LZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GTr9Zmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOjRiZDViZWM0LTU1ODQtNGQ4YS05ZGYzLWE0NzdmMmZjYTk4Yi9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOjU5MTAwZmE0LWU2MGQtNDdkNS04ODE2LTY4MmNhMDk0YTA4ZHJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCBehDl7NGq36cAXA9baxTBMepkeQ5XABSNJblcpo9kKdqJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFgg7Xay1/BKTJ5MI6GB8fkozby/iGPAkOoO3643+i5HxHSiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggUJ5IsWyYGIJhw2yrsNnFN8srcKMQHNu5fFX1kCh5Qf10Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQInkqTLhelhHcWnUGPLmAK3TlcxFSYLGWHI0XREzw01J+s37J4XjfBTYXLe1zYXjZJBvrIZs1y+ZDvdGCNk9mmM=</c2pa:manifest></metadata></svg>

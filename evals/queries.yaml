@@ -1,0 +1,51 @@
+# Evaluation set: 15 queries (5 local Pakistani topics), each with human-written ideal angles.
+# Angle recall = share of ideal angles matched by the planner's sub-agents (LLM-matched).
+# TODO(day 4): complete to 15 queries. Keep them stable; add new ones, don't edit old ones.
+
+- id: q01
+  question: "Research Packages Ltd for a pitch on AI-based quality inspection in packaging lines"
+  depth: standard
+  local: true
+  ideal_angles:
+    - Business lines, plants and scale
+    - Recent expansions, investments and announcements (last 12 months)
+    - Manufacturing and quality processes, existing automation
+    - Technology and digital initiatives, vendors
+    - Decision makers in operations and technology
+- id: q02
+  question: "What changed in Pakistan's IT export tax regime in the last year?"
+  depth: quick
+  local: true
+  ideal_angles:
+    - Changes in the latest federal budget for IT exporters
+    - SBP and PSEB rules affecting export remittances
+    - Industry reaction (P@SHA and major exporters)
+- id: q03
+  question: "Compare LangGraph, CrewAI and the OpenAI Agents SDK for production multi-agent systems"
+  depth: standard
+  local: false
+  ideal_angles:
+    - Orchestration model and state handling
+    - Persistence, human-in-the-loop and recovery
+    - Observability and evaluation tooling
+    - Production adoption and case studies
+    - Licensing, pricing and lock-in
+- id: q04
+  question: "Latest news on quick-commerce in Lahore and Karachi"
+  depth: quick
+  local: true
+  ideal_angles:
+    - Active players and recent funding or exits
+    - Expansion and closures by city
+    - Regulatory or market conditions reported
+- id: q05
+  question: "How are hospitals using computer vision for patient monitoring, and what results are reported?"
+  depth: deep
+  local: false
+  ideal_angles:
+    - Use cases (fall detection, pressure injuries, ICU monitoring)
+    - Reported clinical or operational outcomes with numbers
+    - Vendors and deployments
+    - Privacy, regulation and consent
+    - Costs and implementation barriers
+    - Evidence quality (trials vs vendor claims)

@@ -1,0 +1,75 @@
+[project]
+name = "aol"
+version = "0.1.0"
+description = "AOL: agentic deep-research engine with verified citations"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "langgraph",
+  "langgraph-checkpoint-postgres",
+  "mcp",
+  "httpx",
+  "trafilatura",
+  "pydantic>=2",
+  "pydantic-settings",
+  "tavily-python",
+  "openai",
+  "psycopg[binary,pool]",
+  "pgvector",
+  "typer",
+  "rich",
+  "structlog",
+  "pyyaml",
+]
+
+[project.optional-dependencies]
+render = ["playwright"]
+
+[dependency-groups]
+dev = [
+  "pytest",
+  "pytest-asyncio",
+  "respx",
+  "ruff",
+  "mypy",
+  "types-PyYAML",
+  "pre-commit",
+]
+
+[project.scripts]
+aol = "aol.cli.main:app"
+aol-mcp = "aol.mcp_server.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aol"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "ASYNC", "RUF", "S", "PT"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "RUF001"]
+"src/aol/mcp_server/quotes.py" = ["RUF001"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["trafilatura.*", "tavily.*", "pgvector.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="760" viewBox="0 0 720 760" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" xmlns:c2pa="http://c2pa.org/manifest">
+  <title>AOL Agentic Deep Research Engine: system architecture</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .h{font-size:13px;font-weight:600}
+      .s{font-size:11px}
+      .ct{font-size:13px;font-weight:600}
+      .lbl{font-size:11px;fill:#5F5E5A}
+      .pu rect{fill:#EEEDFE;stroke:#AFA9EC}.pu .h,.pu .ct{fill:#3C3489}.pu .s{fill:#534AB7}
+      .te rect{fill:#E1F5EE;stroke:#5DCAA5}.te .h,.te .ct{fill:#085041}.te .s{fill:#0F6E56}
+      .gr rect{fill:#F1EFE8;stroke:#B4B2A9}.gr .h,.gr .ct{fill:#2C2C2A}.gr .s{fill:#5F5E5A}
+      .wh rect{fill:#FFFFFF;stroke:#B4B2A9}.wh .h{fill:#2C2C2A}.wh .s{fill:#5F5E5A}
+      .co rect{fill:#FAECE7;stroke:#F0997B}.co .h,.co .ct{fill:#712B13}.co .s{fill:#993C1D}
+      .bl rect{fill:#E6F1FB;stroke:#85B7EB}.bl .h,.bl .ct{fill:#0C447C}.bl .s{fill:#185FA5}
+      .chip rect{fill:#FFFFFF}
+      .arr{stroke:#888780;stroke-width:1.4;fill:none}
+      .dash{stroke:#888780;stroke-width:1;fill:none;stroke-dasharray:4 3}
+    </style>
+  </defs>
+  <rect width="720" height="760" fill="#FFFFFF"/>
+
+  <!-- Entry points -->
+  <g class="wh"><rect x="30" y="20" width="160" height="56" rx="8"/>
+    <text class="h" x="110" y="38" text-anchor="middle" dominant-baseline="central">CLI · terminal</text>
+    <text class="s" x="110" y="58" text-anchor="middle" dominant-baseline="central">V1: aol run "question"</text></g>
+  <g class="wh"><rect x="205" y="20" width="160" height="56" rx="8" stroke-dasharray="4 3"/>
+    <text class="h" x="285" y="38" text-anchor="middle" dominant-baseline="central">API server · AWS SAM</text>
+    <text class="s" x="285" y="58" text-anchor="middle" dominant-baseline="central">Later; design TBD</text></g>
+  <g class="gr"><rect x="380" y="20" width="180" height="56" rx="8"/>
+    <text class="h" x="470" y="38" text-anchor="middle" dominant-baseline="central">Job parameters</text>
+    <text class="s" x="470" y="58" text-anchor="middle" dominant-baseline="central">human_in_loop: bool, depth</text></g>
+  <line x1="110" y1="76" x2="110" y2="103" class="arr" marker-end="url(#a)"/>
+  <line x1="285" y1="76" x2="285" y2="103" class="dash" marker-end="url(#a)"/>
+
+  <!-- LangGraph -->
+  <g class="pu"><rect x="30" y="105" width="530" height="140" rx="12" fill-opacity="0.45"/>
+    <text class="ct" x="46" y="122" dominant-baseline="central">LangGraph research graph · deep: one sub-agent per angle</text></g>
+  <g class="pu chip">
+    <rect x="45" y="135" width="115" height="36" rx="6"/><text class="s" x="102" y="153" text-anchor="middle" dominant-baseline="central">Fill slots</text>
+    <rect x="173" y="135" width="115" height="36" rx="6"/><text class="s" x="230" y="153" text-anchor="middle" dominant-baseline="central">Brief + angles</text>
+    <rect x="301" y="135" width="115" height="36" rx="6" stroke-dasharray="4 3"/><text class="s" x="358" y="153" text-anchor="middle" dominant-baseline="central">HITL (if true)</text>
+    <rect x="429" y="135" width="115" height="36" rx="6"/><text class="s" x="486" y="153" text-anchor="middle" dominant-baseline="central">Plan check</text>
+    <rect x="45" y="195" width="115" height="36" rx="6"/><text class="s" x="102" y="213" text-anchor="middle" dominant-baseline="central">Loop + 1 gap round</text>
+    <rect x="173" y="195" width="115" height="36" rx="6"/><text class="s" x="230" y="213" text-anchor="middle" dominant-baseline="central">Notes → write</text>
+    <rect x="301" y="195" width="115" height="36" rx="6"/><text class="s" x="358" y="213" text-anchor="middle" dominant-baseline="central">Verify claims</text>
+    <rect x="429" y="195" width="115" height="36" rx="6"/><text class="s" x="486" y="213" text-anchor="middle" dominant-baseline="central">Brief check + save</text>
+  </g>
+  <line x1="160" y1="153" x2="171" y2="153" class="arr" marker-end="url(#a)"/>
+  <line x1="288" y1="153" x2="299" y2="153" class="arr" marker-end="url(#a)"/>
+  <line x1="416" y1="153" x2="427" y2="153" class="arr" marker-end="url(#a)"/>
+  <path d="M486 171 L486 183 L102 183 L102 193" class="arr" marker-end="url(#a)"/>
+  <line x1="160" y1="213" x2="171" y2="213" class="arr" marker-end="url(#a)"/>
+  <line x1="288" y1="213" x2="299" y2="213" class="arr" marker-end="url(#a)"/>
+  <line x1="416" y1="213" x2="427" y2="213" class="arr" marker-end="url(#a)"/>
+
+  <line x1="295" y1="245" x2="295" y2="273" class="arr" marker-end="url(#a)"/>
+  <text class="lbl" x="305" y="259" dominant-baseline="central">every node and tool call</text>
+
+  <!-- Runtime harness -->
+  <g class="gr"><rect x="30" y="275" width="530" height="115" rx="12"/>
+    <text class="ct" x="46" y="292" dominant-baseline="central">Runtime harness</text></g>
+  <g class="gr chip">
+    <rect x="45" y="305" width="115" height="32" rx="6"/><text class="s" x="102" y="321" text-anchor="middle" dominant-baseline="central">Tool registry</text>
+    <rect x="173" y="305" width="115" height="32" rx="6"/><text class="s" x="230" y="321" text-anchor="middle" dominant-baseline="central">Budget guard</text>
+    <rect x="301" y="305" width="115" height="32" rx="6"/><text class="s" x="358" y="321" text-anchor="middle" dominant-baseline="central">Context builder</text>
+    <rect x="429" y="305" width="115" height="32" rx="6"/><text class="s" x="486" y="321" text-anchor="middle" dominant-baseline="central">Model adapter</text>
+    <rect x="45" y="345" width="115" height="32" rx="6"/><text class="s" x="102" y="361" text-anchor="middle" dominant-baseline="central">HITL gate</text>
+    <rect x="173" y="345" width="115" height="32" rx="6"/><text class="s" x="230" y="361" text-anchor="middle" dominant-baseline="central">Trace logger</text>
+    <rect x="301" y="345" width="115" height="32" rx="6"/><text class="s" x="358" y="361" text-anchor="middle" dominant-baseline="central">Loop guard</text>
+    <rect x="429" y="345" width="115" height="32" rx="6"/><text class="s" x="486" y="361" text-anchor="middle" dominant-baseline="central">Retries + fallback</text>
+  </g>
+
+  <line x1="295" y1="390" x2="295" y2="428" class="arr" marker-end="url(#a)"/>
+  <text class="lbl" x="305" y="409" dominant-baseline="central">MCP client: stdio now, streamable HTTP later</text>
+
+  <!-- MCP tool server -->
+  <g class="te"><rect x="30" y="430" width="530" height="145" rx="12"/>
+    <text class="ct" x="46" y="447" dominant-baseline="central">AOL tools MCP server (built from scratch)</text></g>
+  <g class="te chip">
+    <rect x="45" y="460" width="160" height="30" rx="6"/><text class="s" x="125" y="475" text-anchor="middle" dominant-baseline="central">search · Tavily</text>
+    <rect x="215" y="460" width="160" height="30" rx="6"/><text class="s" x="295" y="475" text-anchor="middle" dominant-baseline="central">fetch · httpx</text>
+    <rect x="385" y="460" width="160" height="30" rx="6"/><text class="s" x="465" y="475" text-anchor="middle" dominant-baseline="central">render · Playwright</text>
+    <rect x="45" y="498" width="160" height="30" rx="6"/><text class="s" x="125" y="513" text-anchor="middle" dominant-baseline="central">extract_facts · cheap LLM</text>
+    <rect x="215" y="498" width="160" height="30" rx="6"/><text class="s" x="295" y="513" text-anchor="middle" dominant-baseline="central">check_coverage</text>
+    <rect x="385" y="498" width="160" height="30" rx="6"/><text class="s" x="465" y="513" text-anchor="middle" dominant-baseline="central">memory_lookup · pgvector</text>
+  </g>
+  <text class="s" x="46" y="546" fill="#0F6E56" dominant-baseline="central">Built into the server: robots.txt · SSRF check · page cache · timeouts</text>
+  <text class="s" x="46" y="562" fill="#0F6E56" dominant-baseline="central">Every tool returns {status, data, cost, latency_ms}</text>
+
+  <line x1="295" y1="575" x2="295" y2="603" class="arr" marker-end="url(#a)"/>
+
+  <!-- External services -->
+  <g class="wh">
+    <rect x="30" y="605" width="120" height="40" rx="8"/><text class="h" x="90" y="625" text-anchor="middle" dominant-baseline="central">Tavily</text>
+    <rect x="166" y="605" width="120" height="40" rx="8"/><text class="h" x="226" y="625" text-anchor="middle" dominant-baseline="central">Open web</text>
+    <rect x="302" y="605" width="120" height="40" rx="8"/><text class="h" x="362" y="625" text-anchor="middle" dominant-baseline="central">Chromium</text>
+    <rect x="438" y="605" width="122" height="40" rx="8"/><text class="h" x="499" y="625" text-anchor="middle" dominant-baseline="central">OpenRouter</text>
+  </g>
+
+  <!-- Right column: eval harness -->
+  <g class="co"><rect x="580" y="20" width="120" height="225" rx="12"/>
+    <text class="ct" x="640" y="40" text-anchor="middle" dominant-baseline="central">Eval harness</text>
+    <text class="s" x="640" y="66" text-anchor="middle" dominant-baseline="central">queries.yaml</text>
+    <text class="s" x="640" y="84" text-anchor="middle" dominant-baseline="central">+ ideal angles</text>
+    <text class="s" x="640" y="110" text-anchor="middle" dominant-baseline="central">Runs core with</text>
+    <text class="s" x="640" y="126" text-anchor="middle" dominant-baseline="central">human_in_loop=false</text>
+    <text class="s" x="640" y="152" text-anchor="middle" dominant-baseline="central">Scores: angle recall,</text>
+    <text class="s" x="640" y="168" text-anchor="middle" dominant-baseline="central">citations, cuts,</text>
+    <text class="s" x="640" y="184" text-anchor="middle" dominant-baseline="central">cost, time, judge</text>
+    <text class="s" x="640" y="210" text-anchor="middle" dominant-baseline="central">aol eval --tag</text></g>
+  <path d="M580 175 L568 175 L562 175" class="arr" marker-end="url(#a)"/>
+
+  <!-- Right column: Supabase -->
+  <g class="bl"><rect x="580" y="275" width="120" height="300" rx="12"/>
+    <text class="ct" x="640" y="295" text-anchor="middle" dominant-baseline="central">Supabase</text>
+    <text class="s" x="640" y="325" text-anchor="middle" dominant-baseline="central">Postgres</text>
+    <text class="s" x="640" y="345" text-anchor="middle" dominant-baseline="central">Checkpointer</text>
+    <text class="s" x="640" y="365" text-anchor="middle" dominant-baseline="central">agent_steps</text>
+    <text class="s" x="640" y="385" text-anchor="middle" dominant-baseline="central">usage_logs</text>
+    <text class="s" x="640" y="455" text-anchor="middle" dominant-baseline="central">pages (cache)</text>
+    <text class="s" x="640" y="475" text-anchor="middle" dominant-baseline="central">facts</text>
+    <text class="s" x="640" y="495" text-anchor="middle" dominant-baseline="central">pgvector memory</text>
+    <text class="s" x="640" y="515" text-anchor="middle" dominant-baseline="central">angle_notes</text>
+    <text class="s" x="640" y="535" text-anchor="middle" dominant-baseline="central">reports</text></g>
+  <line x1="560" y1="332" x2="578" y2="332" class="arr" marker-end="url(#a)"/>
+  <line x1="560" y1="485" x2="578" y2="485" class="arr" marker-end="url(#a)"/>
+  <line x1="640" y1="245" x2="640" y2="273" class="dash" marker-end="url(#a)"/>
+
+  <!-- Right column: other MCP clients -->
+  <g class="wh"><rect x="580" y="605" width="120" height="56" rx="8" stroke-dasharray="4 3"/>
+    <text class="h" x="640" y="623" text-anchor="middle" dominant-baseline="central">Other agents</text>
+    <text class="s" x="640" y="643" text-anchor="middle" dominant-baseline="central">Claude, HRMS later</text></g>
+  <path d="M640 605 L640 590 L548 590 L548 577" class="dash" marker-end="url(#a)"/>
+
+  <!-- Legend -->
+  <g class="pu"><rect x="30" y="700" width="12" height="12" rx="2"/></g><text class="lbl" x="48" y="706" dominant-baseline="central">Graph</text>
+  <g class="gr"><rect x="100" y="700" width="12" height="12" rx="2"/></g><text class="lbl" x="118" y="706" dominant-baseline="central">Harness</text>
+  <g class="te"><rect x="180" y="700" width="12" height="12" rx="2"/></g><text class="lbl" x="198" y="706" dominant-baseline="central">MCP tools</text>
+  <g class="bl"><rect x="270" y="700" width="12" height="12" rx="2"/></g><text class="lbl" x="288" y="706" dominant-baseline="central">Storage</text>
+  <g class="co"><rect x="345" y="700" width="12" height="12" rx="2"/></g><text class="lbl" x="363" y="706" dominant-baseline="central">Evaluation</text>
+  <line x1="440" y1="706" x2="470" y2="706" class="dash"/><text class="lbl" x="478" y="706" dominant-baseline="central">Later / optional</text>
+  <text class="lbl" x="30" y="735" dominant-baseline="central">Limits per job (budget, URL de-dup, max 5 parallel calls) sit in the harness; outside-world rules sit in the server.</text>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTozZGU3Njg5MS01MTU0LTQ4ZTEtYjk5MS00YjdjNTFhYWYxNjAAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaATeoJx0mZunsErxSFVuBikAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDoyMjQwZmU5Yy0zZDkwLTRhZWMtYjVjYS03MTMyMGEwZDBlYjNscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNo416kByHtFUSOIwzVWSKlBAAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFggChtX7qd71QZaqd+2mSxW8Bx0wZCg+aWYXNAlR0ajnQCkZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaO3DQ5M3gZo7kEfsIiYo01kAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYICk1reGbVlRXEzz8O2XllhfZ8NuETfL84W5fhOYfbpugZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GTKoZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOjNkZTc2ODkxLTUxNTQtNDhlMS1iOTkxLTRiN2M1MWFhZjE2MC9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOmI1ZWVjOTA5LTg2NzUtNDI0Zi05MDJhLTRmNjViM2RkZTQyMHJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCAKG1fup3vVBlqp37aZLFbwHHTBkKD5pZhc0CVHRqOdAKJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggUZ83UxNjTj2++jsCHlbPRzm92iswxMM94ZBy1aI5XGGiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFgggkXTsB3daGFk6BL73Aopb9sM3Gtfz8qKjQ3dAtSshR90Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQFmJerP/ZrJSwSzxIsVp/c/vbsZrvmoZqAciTPYn5kR2soBCnjUL0dcjcVZRhConCswPmilMomJzpXCjxFC1hbo=</c2pa:manifest></metadata></svg>

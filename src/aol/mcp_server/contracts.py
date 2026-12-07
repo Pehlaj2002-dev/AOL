@@ -1,0 +1,49 @@
+"""Tool contracts shared by the MCP server and the harness. Every tool returns ToolResult."""
+
+from enum import StrEnum
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class ToolStatus(StrEnum):
+    OK = "ok"
+    NEEDS_RENDER = "needs_render"
+    BLOCKED = "blocked"
+    ROBOTS_DISALLOWED = "robots_disallowed"
+    UNSUPPORTED_CONTENT = "unsupported_content"
+    INVALID_INPUT = "invalid_input"
+    ERROR = "error"
+
+
+class ToolResult(BaseModel):
+    """The one response shape for every tool. Tools never raise to the agent."""
+
+    status: ToolStatus
+    data: dict[str, Any] = Field(default_factory=dict)
+    cost_usd: float = 0.0
+    latency_ms: int = 0
+    error: str | None = None
+
+
+class SearchHit(BaseModel):
+    title: str
+    url: str
+    snippet: str = Field(description="Use only to decide what to fetch. Never quote it.")
+    score: float | None = None
+    published: str | None = None
+
+
+class PagePreview(BaseModel):
+    url: str
+    status: ToolStatus
+    snapshot_id: str | None = None
+    title: str | None = None
+    preview: str | None = Field(default=None, description="First ~150 words of clean text")
+    links: list[str] = Field(default_factory=list)
+
+
+class ExtractedFact(BaseModel):
+    fact: str
+    quote: str
+    event_date: str | None = None
