@@ -20,8 +20,6 @@ class Settings(BaseSettings):
     tavily_api_key: SecretStr = SecretStr("")
     brave_api_key: SecretStr = SecretStr("")
 
-    supabase_url: str = ""
-    supabase_service_role_key: SecretStr = SecretStr("")
     database_url: SecretStr = SecretStr("")
 
     aol_user_agent: str = "AOL-ResearchBot/1.0"

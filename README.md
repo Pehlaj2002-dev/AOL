@@ -10,8 +10,9 @@ before it reaches the report.
 ```bash
 # 1. Install uv: https://docs.astral.sh/uv/
 make setup
-cp .env.example .env          # fill in the keys
-supabase db push               # apply supabase/migrations (Supabase CLI, linked project)
+cp .env.example .env          # fill in the API keys; DATABASE_URL already points at local Postgres
+docker compose up -d           # local Postgres 16 + pgvector
+make migrate                   # apply supabase/migrations
 uv run aol run "Research Apex Logistics in Lahore for a sales pitch" --hitl true --depth standard
 ```
 

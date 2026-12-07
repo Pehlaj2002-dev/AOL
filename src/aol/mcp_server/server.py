@@ -3,13 +3,13 @@
 from typing import Any
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from aol.config import get_settings
 from aol.mcp_server.tools import fetch as fetch_tool
 from aol.mcp_server.tools import search as search_tool
 
-mcp = FastMCP("aol-tools")
+mcp = MCPServer("aol-tools")
 
 
 def _client() -> httpx.AsyncClient:

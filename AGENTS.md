@@ -12,8 +12,8 @@ Full spec: `docs/PRD.md` · plan: `docs/implementation-plan.md` · decisions: `d
 ## Architecture in one paragraph
 `cli` starts a job → `core` (a LangGraph graph) runs the stages → every model call and tool call goes
 through `harness` (budgets, retries, context, tracing, HITL) → every tool runs inside our own MCP server
-`mcp_server` (search, fetch, render, extract_facts, check_coverage, memory_lookup) → Supabase stores
-everything. `evals` runs the same graph on a fixed query set and scores it.
+`mcp_server` (search, fetch, render, extract_facts, check_coverage, memory_lookup) → Postgres + pgvector
+(local in Docker for V1; schema kept Supabase-compatible) stores everything. `evals` runs the same graph on a fixed query set and scores it.
 
 ## Layout
 ```
@@ -33,6 +33,8 @@ docs/               PRD, plan, ADRs, diagrams
 ## Commands
 ```
 make setup        # uv sync + pre-commit install
+make db-up        # local Postgres + pgvector in Docker
+make migrate      # apply new files in supabase/migrations
 make lint         # ruff check + ruff format --check + mypy
 make test         # pytest (offline)
 make eval TAG=x   # run evals/queries.yaml and score it
