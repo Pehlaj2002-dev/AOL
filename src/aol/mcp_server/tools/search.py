@@ -4,9 +4,32 @@ import time
 from typing import Protocol
 
 import httpx
+import pycountry
 
 from aol.config import get_settings
 from aol.mcp_server.contracts import SearchHit, ToolResult, ToolStatus
+
+# Common short names that pycountry does not resolve on its own.
+_COUNTRY_ALIASES = {"uk": "GB", "uae": "AE"}
+
+
+def country_code(country: str) -> str | None:
+    """ISO 3166 alpha-2 code for a country name or code (e.g. "Pakistan" -> "PK"), or None if unknown."""
+    key = country.strip()
+    if key.lower() in _COUNTRY_ALIASES:
+        return _COUNTRY_ALIASES[key.lower()]
+    try:
+        return str(pycountry.countries.lookup(key).alpha_2)
+    except LookupError:
+        return None
+
+
+def country_name(code: str) -> str:
+    """Everyday English name for an alpha-2 code (e.g. "GB" -> "United Kingdom")."""
+    country = pycountry.countries.get(alpha_2=code)
+    if country is None:
+        return code
+    return str(getattr(country, "common_name", None) or country.name)
 
 
 class SearchProvider(Protocol):
@@ -52,9 +75,11 @@ class TavilyProvider:
             body["time_range"] = time_range
         if domains:
             body["include_domains"] = domains
-        if country:
-            # Country name, e.g. "Pakistan". TODO(day 2): check Tavily's accepted country names.
-            body["country"] = country.lower()
+        code = country_code(country) if country else None
+        if code:
+            # Tavily takes a lowercase English name, e.g. "pakistan".
+            # TODO(day 2): check names where pycountry and Tavily differ (e.g. South Korea).
+            body["country"] = country_name(code).lower()
         resp = await self._client.post(
             "https://api.tavily.com/search",
             json=body,
@@ -96,9 +121,9 @@ class BraveProvider:
         if domains:
             q += " " + " OR ".join(f"site:{d}" for d in domains)
         params: dict[str, str | int] = {"q": q, "count": max_results}
-        if country:
-            # TODO(day 2): Brave takes a 2-letter country code; map the name (e.g. Pakistan -> PK).
-            params["country"] = country
+        code = country_code(country) if country else None
+        if code:
+            params["country"] = code
         # TODO(day 2): map time_range to Brave's `freshness` parameter.
         resp = await self._client.get(
             "https://api.search.brave.com/res/v1/web/search",
@@ -136,9 +161,13 @@ async def search(
 ) -> ToolResult:
     if not query.strip():
         return ToolResult(status=ToolStatus.INVALID_INPUT, error="empty query")
+    if country is not None and country_code(country) is None:
+        return ToolResult(status=ToolStatus.INVALID_INPUT, error=f"unknown country: {country!r}")
     started = time.perf_counter()
     try:
-        hits = await provider.search(query, max_results=max_results, time_range=time_range, domains=domains)
+        hits = await provider.search(
+            query, max_results=max_results, time_range=time_range, domains=domains, country=country
+        )
     except httpx.HTTPError as exc:
         return ToolResult(status=ToolStatus.ERROR, error=f"{provider.name}: {exc}")
     return ToolResult(

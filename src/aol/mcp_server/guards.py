@@ -42,12 +42,14 @@ async def is_public_url(url: str) -> bool:
 async def robots_allows(client: httpx.AsyncClient, url: str, user_agent: str) -> bool:
     """Check robots.txt. Unreachable robots.txt = allowed; 401/403 on robots.txt = disallowed.
 
+    Call only after `is_public_url(url)` passed: this sends a request to the URL's host.
+    Redirects are not followed, so the request cannot be bounced to another host.
     TODO(day 2): cache parsed robots.txt per host for the job.
     """
     parts = urlsplit(url)
     robots_url = f"{parts.scheme}://{parts.netloc}/robots.txt"
     try:
-        resp = await client.get(robots_url, timeout=5)
+        resp = await client.get(robots_url, timeout=5, follow_redirects=False)
     except httpx.HTTPError:
         return True
     if resp.status_code in (401, 403):

@@ -14,12 +14,25 @@ PREVIEW_WORDS = 150
 MAX_REDIRECTS = 5
 
 
-async def _get_following_safe_redirects(client: httpx.AsyncClient, url: str) -> httpx.Response:
-    """GET with manual redirects so every hop passes the SSRF check."""
+class NonPublicAddress(Exception):
+    """The URL (or a redirect target) resolves to a private, loopback or otherwise non-public address."""
+
+
+class RobotsDisallowed(Exception):
+    """robots.txt forbids fetching the URL (or a redirect target)."""
+
+
+async def _get_following_safe_redirects(
+    client: httpx.AsyncClient, url: str, user_agent: str
+) -> httpx.Response:
+    """GET with manual redirects. Every hop is checked in this order before any request goes to its host:
+    1. SSRF check (public address only), 2. robots.txt, 3. the GET itself."""
     current = url
     for _ in range(MAX_REDIRECTS + 1):
         if not await is_public_url(current):
-            raise PermissionError(f"non-public address: {current}")
+            raise NonPublicAddress(current)
+        if not await robots_allows(client, current, user_agent):
+            raise RobotsDisallowed(current)
         resp = await client.get(current, follow_redirects=False)
         if resp.is_redirect and "location" in resp.headers:
             current = str(resp.url.join(resp.headers["location"]))
@@ -30,11 +43,11 @@ async def _get_following_safe_redirects(client: httpx.AsyncClient, url: str) -> 
 
 async def fetch_one(client: httpx.AsyncClient, url: str, user_agent: str) -> PagePreview:
     try:
-        if not await robots_allows(client, url, user_agent):
-            return PagePreview(url=url, status=ToolStatus.ROBOTS_DISALLOWED)
-        resp = await _get_following_safe_redirects(client, url)
-    except PermissionError:
+        resp = await _get_following_safe_redirects(client, url, user_agent)
+    except NonPublicAddress:
         return PagePreview(url=url, status=ToolStatus.BLOCKED)
+    except RobotsDisallowed:
+        return PagePreview(url=url, status=ToolStatus.ROBOTS_DISALLOWED)
     except httpx.HTTPError:
         return PagePreview(url=url, status=ToolStatus.ERROR)
 
