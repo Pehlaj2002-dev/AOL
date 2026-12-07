@@ -7,7 +7,7 @@ requires-python = ">=3.12"
 dependencies = [
   "langgraph",
   "langgraph-checkpoint-postgres",
-  "mcp",
+  "mcp>=2",
   "httpx",
   "trafilatura",
   "pydantic>=2",
@@ -50,7 +50,7 @@ packages = ["src/aol"]
 [tool.ruff]
 line-length = 110
 target-version = "py312"
-src = ["src", "tests"]
+src = ["src", "tests", "scripts"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "ASYNC", "RUF", "S", "PT"]
@@ -73,3 +73,4 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
