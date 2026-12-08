@@ -16,9 +16,9 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 - [x] Full page text from Tavily (ADR 0006)
 - [x] People-data sites on the do-not-fetch list
 - [x] Prompt-injection guard, code layer (ADR 0007)
-- [ ] Open PR for `feat/research-tools`
-- [ ] Piece 4: save pages to Postgres, 7-day page cache
-- [ ] Harness tool registry + MCP client
+- [x] Open PR for `feat/research-tools`
+- [x] Piece 4: save pages to Postgres, 7-day page cache
+- [ ] Harness tool registry + MCP client (MCP server tools also save pages)
 
 ## Thu Dec 10: facts, models, planner
 - [ ] `extract_facts` with exact-quote check (+ injection fence, ADR 0007)

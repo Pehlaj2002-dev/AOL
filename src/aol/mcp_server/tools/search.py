@@ -1,5 +1,6 @@
 """`search` tool behind a provider interface (ADR 0004)."""
 
+import asyncio
 import time
 from typing import Protocol
 
@@ -9,6 +10,7 @@ from aol.config import get_settings
 from aol.core.regions import country_name
 from aol.mcp_server.contracts import SearchHit, ToolResult, ToolStatus
 from aol.mcp_server.guards import blocked_domain
+from aol.mcp_server.store import NewSnapshot, PageStore, StoreError
 from aol.mcp_server.untrusted import guard_for_agent, injection_signals
 
 MAX_RESULTS_LIMIT = 20  # Tavily's own maximum per search
@@ -170,6 +172,30 @@ def guard_hit(hit: SearchHit) -> SearchHit:
     return hit.model_copy(update={"title": title, "snippet": snippet, "injection_flags": flags})
 
 
+async def save_page_texts(store: PageStore, hits: list[SearchHit]) -> tuple[list[SearchHit], str | None]:
+    """Save each hit's provider page text as a `provider_extract` snapshot (ADR 0006); set `snapshot_id`.
+    Runs before guard_hit, so the stored title and text are exactly what the provider sent."""
+
+    async def save_one(hit: SearchHit) -> SearchHit:
+        if not hit.page_text:
+            return hit
+        snapshot = NewSnapshot(
+            url=hit.url,
+            status=ToolStatus.OK,
+            via="provider_extract",
+            title=hit.title or None,
+            text=hit.page_text,
+            detail=f"{len(hit.page_text.split())} words of page text from the search provider",
+            injection_flags=injection_signals(hit.page_text),
+        )
+        return hit.model_copy(update={"snapshot_id": await store.save(snapshot)})
+
+    try:
+        return list(await asyncio.gather(*(save_one(h) for h in hits))), None
+    except StoreError as exc:
+        return hits, f"Page text not saved: {exc}."
+
+
 async def search(
     provider: SearchProvider,
     query: str,
@@ -177,8 +203,12 @@ async def search(
     time_range: str | None = None,
     domains: list[str] | None = None,
     country: str | None = None,
+    store: PageStore | None = None,
+    store_note: str | None = None,
 ) -> ToolResult:
     """Run one search. `country` may be a name or code ("Pakistan", "PK").
+
+    With a `store`, each hit's page text is saved as a snapshot; without one, `store_note` says why not.
 
     The region is applied by adding the country name to the query (see `with_country`); the result's
     `data` says what was sent (`query_sent`) and, when a country was given, why (`note`).
@@ -203,9 +233,12 @@ async def search(
     except httpx.HTTPError as exc:
         return ToolResult(status=ToolStatus.ERROR, error=f"{provider.name}: {exc}")
     hits, dropped = drop_forbidden_page_text(hits)
+    saved_note = store_note if any(h.page_text for h in hits) else None
+    if store is not None:
+        hits, saved_note = await save_page_texts(store, hits)
     hits = [guard_hit(h) for h in hits]
     data: dict[str, object] = {"provider": provider.name, "query_sent": sent_query}
-    notes = [n for n in (note, dropped) if n]
+    notes = [n for n in (note, dropped, saved_note) if n]
     if notes:
         data["note"] = " ".join(notes)
     data["hits"] = [h.model_dump() for h in hits]

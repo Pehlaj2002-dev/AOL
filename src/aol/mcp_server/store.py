@@ -1,0 +1,169 @@
+"""Page store: saves what search and fetch read, and serves the 7-day page cache.
+
+Tables (db/migrations): domains (one row per site) -> pages (one row per URL) -> page_snapshots (one row
+per read, with the clean text). This is the only code that writes them. Tools take a `PageStore`, so tests
+pass an in-memory fake and tools still work, unsaved, when the database is unavailable.
+"""
+
+import hashlib
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timedelta
+from typing import Literal, Protocol
+from urllib.parse import urlsplit
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
+from pydantic import BaseModel, Field
+
+from aol.mcp_server.contracts import ToolStatus
+
+CACHE_DAYS = 7  # a fetched page younger than this is served from the store instead of the web
+CONNECT_TIMEOUT_S = 5
+
+Via = Literal["fetch", "render", "provider_extract"]
+
+
+class StoreError(Exception):
+    """The database could not be reached or refused a query. Tools turn this into a note, never a failure."""
+
+
+class NewSnapshot(BaseModel):
+    """One read of a page, as it will be saved. `text` is the clean text (never HTML), unchanged."""
+
+    url: str
+    status: ToolStatus
+    via: Via = "fetch"
+    http_status: int | None = None
+    title: str | None = None
+    published_at: date | None = None
+    text: str | None = None
+    final_url: str | None = None
+    detail: str | None = None
+    injection_flags: list[str] = Field(default_factory=list)
+
+
+class StoredSnapshot(NewSnapshot):
+    """A saved snapshot, as read back from the store."""
+
+    id: str
+    fetched_at: datetime
+
+
+class PageStore(Protocol):
+    async def save(self, snapshot: NewSnapshot) -> str:
+        """Save one snapshot (creating its domain and page rows if new). Returns the snapshot id."""
+        ...
+
+    async def cached(self, url: str, max_age: timedelta) -> StoredSnapshot | None:
+        """The newest `ok` snapshot of this URL that we fetched ourselves within `max_age`, if any."""
+        ...
+
+
+def content_hash(text: str | None) -> str | None:
+    """Fingerprint of the text, to spot the same text under two URLs."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest() if text else None
+
+
+def host_of(url: str) -> str:
+    return (urlsplit(url).hostname or "").lower().rstrip(".")
+
+
+_SAVE_SQL = """
+with d as (
+  insert into domains (host) values (%(host)s)
+  on conflict (host) do update set host = excluded.host
+  returning id
+), p as (
+  insert into pages (url, domain_id) select %(url)s, d.id from d
+  on conflict (url) do update set url = excluded.url
+  returning id
+)
+insert into page_snapshots
+  (page_id, http_status, status, via, content_hash, title, published_at, text,
+   final_url, detail, injection_flags)
+select p.id, %(http_status)s, %(status)s::fetch_status, %(via)s, %(content_hash)s, %(title)s,
+       %(published_at)s, %(text)s, %(final_url)s, %(detail)s, %(injection_flags)s
+from p
+returning id
+"""
+
+_CACHED_SQL = """
+select s.id::text as id, s.fetched_at, s.http_status, s.status::text as status, s.via, s.title,
+       s.published_at, s.text, s.final_url, s.detail, s.injection_flags, pg.url
+from page_snapshots s
+join pages pg on pg.id = s.page_id
+where pg.url = %(url)s
+  and s.status = 'ok'
+  and s.via = 'fetch'
+  and s.fetched_at > now() - %(max_age)s
+order by s.fetched_at desc
+limit 1
+"""
+
+
+class PostgresPageStore:
+    """PageStore on PostgreSQL (DATABASE_URL), through a small connection pool."""
+
+    def __init__(self, pool: AsyncConnectionPool) -> None:
+        self._pool = pool
+
+    async def save(self, snapshot: NewSnapshot) -> str:
+        params = {
+            "host": host_of(snapshot.url),
+            "url": snapshot.url,
+            "http_status": snapshot.http_status,
+            "status": snapshot.status.value,
+            "via": snapshot.via,
+            "content_hash": content_hash(snapshot.text),
+            "title": snapshot.title,
+            "published_at": snapshot.published_at,
+            "text": snapshot.text,
+            "final_url": snapshot.final_url,
+            "detail": snapshot.detail,
+            "injection_flags": snapshot.injection_flags,
+        }
+        try:
+            async with self._pool.connection() as conn:
+                row = await (await conn.execute(_SAVE_SQL, params)).fetchone()
+        except psycopg.Error as exc:
+            raise StoreError(f"could not save {snapshot.url}: {type(exc).__name__}") from exc
+        if row is None:
+            raise StoreError(f"could not save {snapshot.url}: no id returned")
+        return str(row[0])
+
+    async def cached(self, url: str, max_age: timedelta) -> StoredSnapshot | None:
+        try:
+            async with self._pool.connection() as conn:
+                cur = conn.cursor(row_factory=dict_row)
+                await cur.execute(_CACHED_SQL, {"url": url, "max_age": max_age})
+                row = await cur.fetchone()
+        except psycopg.Error as exc:
+            raise StoreError(f"could not read the cache for {url}: {type(exc).__name__}") from exc
+        return StoredSnapshot.model_validate(row) if row else None
+
+
+@asynccontextmanager
+async def open_page_store(
+    database_url: str, timeout_s: float = CONNECT_TIMEOUT_S
+) -> AsyncIterator[tuple[PageStore | None, str | None]]:
+    """Open the page store for the length of a `with` block.
+
+    Yields (store, None), or (None, reason) when there is no DATABASE_URL or Postgres cannot be reached:
+    the tools then work as before and say the pages were not saved.
+    """
+    if not database_url:
+        yield None, "not saved: DATABASE_URL is not set"
+        return
+    pool = AsyncConnectionPool(database_url, min_size=1, max_size=5, open=False, kwargs={"autocommit": True})
+    try:
+        await pool.open(wait=True, timeout=timeout_s)
+    except Exception:  # psycopg_pool raises PoolTimeout; any failure here means "no database"
+        await pool.close()
+        yield None, "not saved: database unavailable (is Postgres running?)"
+        return
+    try:
+        yield PostgresPageStore(pool), None
+    finally:
+        await pool.close()

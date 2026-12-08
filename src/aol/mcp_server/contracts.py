@@ -29,6 +29,7 @@ class ToolResult(BaseModel):
 class SearchHit(BaseModel):
     title: str
     url: str
+    snapshot_id: str | None = Field(default=None, description="Saved page_text snapshot (provider_extract)")
     snippet: str = Field(description="Use only to decide what to fetch. Never quote it.")
     score: float | None = None
     published: str | None = None
@@ -55,6 +56,7 @@ class PagePreview(BaseModel):
     links: list[str] = Field(default_factory=list)
     final_url: str | None = Field(default=None, description="Where the page was read from, if redirected")
     detail: str | None = Field(default=None, description="Why the page has this status, in plain words")
+    from_cache: bool = Field(default=False, description="Served from the 7-day page cache, no request sent")
     injection_flags: list[str] = Field(
         default_factory=list,
         description="Prompt-injection patterns found in this page's text (ADR 0007); empty if none",
