@@ -83,7 +83,7 @@ requires-dist = [
     { name = "httpx" },
     { name = "langgraph" },
     { name = "langgraph-checkpoint-postgres" },
-    { name = "mcp" },
+    { name = "mcp", specifier = ">=2" },
     { name = "openai" },
     { name = "pgvector" },
     { name = "playwright", marker = "extra == 'render'" },
