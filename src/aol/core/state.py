@@ -49,6 +49,12 @@ class UserQuestion(BaseModel):
     options: list[str] = Field(min_length=2, max_length=4)
     default: str
 
+    @model_validator(mode="after")
+    def _default_is_an_option(self) -> "UserQuestion":
+        if self.default not in self.options:
+            raise ValueError(f"default '{self.default}' is not one of the options")
+        return self
+
 
 class Plan(BaseModel):
     brief: Brief
@@ -65,6 +71,14 @@ class Plan(BaseModel):
             unknown = [s for s in sa.serves if s not in findings]
             if unknown:
                 raise ValueError(f"subagent {sa.id} serves unknown findings: {unknown}")
+        served = {s for sa in self.subagents for s in sa.serves}
+        unserved = [f for f in self.brief.required_findings if f not in served]
+        if unserved:
+            raise ValueError(
+                f"no subagent serves these required findings: {unserved}. Fix it without adding a "
+                "subagent: add each finding to the `serves` list of the closest existing subagent and add a "
+                "key question for it, or remove the finding if the goal does not need it"
+            )
         ids = [sa.id for sa in self.subagents]
         if len(ids) != len(set(ids)):
             raise ValueError("duplicate subagent ids")

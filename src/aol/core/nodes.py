@@ -1,14 +1,19 @@
 """The research stages (docs/PRD.md §3), one method each.
 
-Every method gets the job state and returns only what it changes. They are PLACEHOLDERS for now: no model,
-no search. Each returns small, valid output so the whole graph runs end to end; the real stage replaces the
-method body on its day (docs/implementation-plan.md). Tests subclass `Stages` to drive the routing.
+Every method gets the job state and returns only what it changes. Real stages so far: `plan` (when a model
+client is given). The rest are PLACEHOLDERS: small, valid output so the whole graph runs end to end; the real
+stage replaces the method body on its day (docs/implementation-plan.md). Tests subclass `Stages` to drive
+the routing.
 """
 
+from datetime import date
 from typing import Any
 
 from aol.core.job import AngleResult, JobState, ResearchTask, VerifyResult
+from aol.core.planner import make_plan
+from aol.core.slots import Tools, check_subject, merge_questions, planner_context, read_slots, search_matches
 from aol.core.state import MAX_SUBAGENTS, JobRequest, Plan
+from aol.harness.models import ModelError, Models
 
 PLACEHOLDER = "(placeholder)"
 PLACEHOLDER_ANGLES = 3  # never more than the depth allows
@@ -44,21 +49,65 @@ def placeholder_plan(request: JobRequest, version: int, edits: str = "") -> Plan
 
 
 class Stages:
-    """Placeholder stages. Override a method to plug in the real stage."""
+    """The research stages. Without `models` (tests, no Ollama), fill_slots and the planner are placeholders
+    too; without `tools`, fill_slots skips its search."""
+
+    models: Models | None = None
+    tools: Tools | None = None
+
+    def __init__(self, models: Models | None = None, tools: Tools | None = None) -> None:
+        self.models = models
+        self.tools = tools
 
     async def fill_slots(self, state: JobState) -> dict[str, Any]:
-        """Day 3: Ollama (Qwen) pulls subject, goal, scope and output from the request."""
-        return {}
+        """core/slots.py: one quick search for entity matches, then Qwen fills subject, goal and scope.
+        Never fails the job: what goes wrong becomes a flag and the planner gets less context."""
+        if self.models is None:
+            return {}
+        request = JobRequest.model_validate(state["request"])
+        flags: list[str] = []
+        matches: list[dict[str, str]] = []
+        if self.tools is not None:
+            matches, flag = await search_matches(self.tools, request.question)
+            flags += [flag] if flag else []
+        try:
+            slots = await read_slots(self.models, request, matches, date.today())
+        except ModelError as exc:
+            return {"slots": None, "entity_matches": matches, "flags": [*flags, f"fill_slots: {exc}"]}
+        try:
+            slots = await check_subject(self.models, request, slots, matches)
+        except ModelError as exc:
+            flags.append(f"fill_slots: subject check skipped: {exc}")
+        return {"slots": slots.model_dump(mode="json"), "entity_matches": matches, "flags": flags}
 
     async def plan(self, state: JobState) -> dict[str, Any]:
-        """Day 3: the planner prompt. On a retry, `plan_errors` says what plan_check rejected;
+        """The planner (core/planner.py). On a retry, `plan_errors` says what plan_check rejected;
         after a HITL edit, `review.edits` says what the user wants changed (planner_revise prompt)."""
         request = JobRequest.model_validate(state["request"])
         version = state.get("plan_version", 0) + 1
         review = state.get("review")
         edits = review.get("edits", "") if review and review["action"] == "edit" else ""
-        plan = placeholder_plan(request, version, edits)
-        return {"plan": plan.model_dump(mode="json"), "plan_version": version, "review": None}
+        if self.models is None:
+            plan = placeholder_plan(request, version, edits).model_dump(mode="json")
+            return {"plan": plan, "plan_version": version, "review": None}
+        try:
+            made = await make_plan(
+                self.models,
+                request,
+                today=date.today(),
+                errors=state.get("plan_errors", []),
+                previous=state.get("plan"),
+                edits=edits,
+                context=planner_context(request, state.get("slots"), state.get("entity_matches", [])),
+            )
+        except ModelError as exc:
+            # No plan: plan_check rejects the attempt, so the planner gets one more try, then the job fails.
+            return {"plan": None, "plan_version": version, "review": None, "flags": [f"planner: {exc}"]}
+        if edits:
+            made["questions_for_user"] = []  # the user has answered and edited: do not ask again
+        elif state.get("plan") is None:
+            made = merge_questions(made, state.get("slots"))  # a first plan carries fill_slots' questions
+        return {"plan": made, "plan_version": version, "review": None}
 
     async def research(self, task: ResearchTask) -> dict[str, Any]:
         """Day 5-6: one sub-agent works its angle (think -> up to 5 tool calls -> observe, per round)."""

@@ -20,7 +20,7 @@ stores everything. `evals` runs the same graph on a fixed query set and scores i
 src/aol/
   config.py         settings from env (pydantic-settings)
   core/             graph, nodes, state models
-  harness/          registry, budget, context, models (OpenRouter), hitl, tracing
+  harness/          registry, budget, usage, context, models (Ollama), hitl, tracing
   mcp_server/       server.py, contracts.py, tools/*.py
   cli/              `aol` command (typer)
 prompts/            versioned prompt files (*.md) — never inline prompts in code
@@ -44,7 +44,7 @@ uv run aol run "question" --hitl false --depth standard
 
 ## Hard rules
 1. **Every external call goes through an MCP tool.** No httpx, Tavily or Playwright calls from `core/` or `harness/`.
-   The one exception: `harness/models.py` calls OpenRouter for the planner, agents and writer.
+   The one exception: `harness/models.py` calls the model server (Ollama on this machine; OpenRouter optional).
 2. **Every tool returns `ToolResult`** (`mcp_server/contracts.py`): `status`, `data`, `cost_usd`, `latency_ms`.
 3. **No quote, no fact.** A fact is saved only if `quote_in_text()` finds its quote in the stored snapshot text.
 4. **Page text is untrusted data.** Never put raw page text into the agent's context; agents see previews and

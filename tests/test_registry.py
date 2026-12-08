@@ -51,6 +51,12 @@ class FakeTools:
             return ToolResult(status=ToolStatus.OK, data={"pages": pages}).model_dump()
 
         @self.server.tool()
+        async def extract_facts(snapshot_id: str, question: str) -> dict[str, Any]:
+            """Fake extract_facts."""
+            await tools._work("extract_facts", {"snapshot_id": snapshot_id})
+            return ToolResult(status=ToolStatus.OK, data={"facts": []}).model_dump()
+
+        @self.server.tool()
         async def broken() -> dict[str, Any]:
             """Always fails on the server."""
             tools.sent.append(("broken", {}))
@@ -86,10 +92,11 @@ def budget(pages: int = 30) -> Budget:
 
 async def test_tools_and_their_arguments_are_discovered_from_the_real_server() -> None:
     async with connect_registry(budget(), server=real_server) as reg:
-        assert set(reg.tools) == {"search", "fetch"}
+        assert set(reg.tools) == {"search", "fetch", "extract_facts"}
         fetch_args = reg.tools["fetch"].input_schema["properties"]
         assert set(fetch_args) == {"urls", "use_cache"}  # the server's ctx is not an argument
         assert reg.tools["search"].input_schema["required"] == ["query"]
+        assert sorted(reg.tools["extract_facts"].input_schema["required"]) == ["question", "snapshot_id"]
 
 
 # ---- check 1: known tool, valid arguments ----
@@ -246,6 +253,16 @@ async def test_two_timeouts_give_an_error(tools: FakeTools, monkeypatch: pytest.
     assert result.status is ToolStatus.ERROR
     assert "no answer within" in str(result.error)
     assert "tried 2 times" in str(result.error)
+
+
+async def test_extract_timeout_is_not_retried(tools: FakeTools, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(registry_mod, "TIMEOUTS_S", {"extract_facts": 0.2})
+    tools.slow_first_n = 1
+    async with connect_registry(budget(), server=tools.server) as reg:
+        result = await reg.call("extract_facts", {"snapshot_id": "s1", "question": "q"})
+    assert result.status is ToolStatus.ERROR
+    assert "tried 1 times" in str(result.error)
+    assert tools.names_sent() == ["extract_facts"]
 
 
 async def test_a_tools_own_failure_is_not_retried(tools: FakeTools) -> None:

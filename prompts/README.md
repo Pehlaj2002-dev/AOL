@@ -21,10 +21,11 @@ Rules:
 | --- | --- | --- |
 | fill_slots.md | 1. Fill slots | cheap |
 | planner.md | 2. Plan | strong |
-| planner_revise.md | 3. HITL edits | strong |
+| planner_revise.md | 3. HITL edits, and the retry after a failed plan check | strong |
 | subagent.md | 5. Research loop | agent |
 | extract_facts.md | 5. Fact extraction (MCP tool) | cheap |
 | coverage.md | 6. Coverage check | cheap |
 | writer.md | 8. Write | strong |
 | judge.md | 9. Verify (LLM judge) | cheap |
 | brief_check.md | 10. Brief check | cheap |
+| decide_fallback.md | Any Jev question it is unsure about (harness/models.py) | cheap |

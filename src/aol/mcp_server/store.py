@@ -6,6 +6,7 @@ pass an in-memory fake and tools still work, unsaved, when the database is unava
 """
 
 import hashlib
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
@@ -51,6 +52,18 @@ class StoredSnapshot(NewSnapshot):
     fetched_at: datetime
 
 
+class NewFact(BaseModel):
+    """A fact whose quote was found in its snapshot's text. The span is in the normalised text
+    (quotes.normalize), the same text `find_quote` searched."""
+
+    snapshot_id: str
+    statement: str
+    quote: str
+    quote_start: int
+    quote_end: int
+    event_date: str | None = None
+
+
 class PageStore(Protocol):
     async def save(self, snapshot: NewSnapshot) -> str:
         """Save one snapshot (creating its domain and page rows if new). Returns the snapshot id."""
@@ -58,6 +71,15 @@ class PageStore(Protocol):
 
     async def cached(self, url: str, max_age: timedelta) -> StoredSnapshot | None:
         """The newest `ok` snapshot of this URL that we fetched ourselves within `max_age`, if any."""
+        ...
+
+    async def snapshot(self, snapshot_id: str) -> StoredSnapshot | None:
+        """One saved snapshot by id, or None if there is no such snapshot."""
+        ...
+
+    async def save_facts(self, facts: list[NewFact]) -> list[str]:
+        """Save facts; a fact with the same snapshot and quote span as a saved one reuses its id.
+        Returns the ids in the same order."""
         ...
 
 
@@ -103,6 +125,37 @@ limit 1
 """
 
 
+_SNAPSHOT_SQL = """
+select s.id::text as id, s.fetched_at, s.http_status, s.status::text as status, s.via, s.title,
+       s.published_at, s.text, s.final_url, s.detail, s.injection_flags, pg.url
+from page_snapshots s
+join pages pg on pg.id = s.page_id
+where s.id = %(id)s
+"""
+
+_SAVE_FACT_SQL = """
+with found as (
+  select id from facts
+  where snapshot_id = %(snapshot_id)s and quote_start = %(quote_start)s and quote_end = %(quote_end)s
+  limit 1
+), added as (
+  insert into facts (snapshot_id, statement, quote, quote_start, quote_end, event_date)
+  select %(snapshot_id)s, %(statement)s, %(quote)s, %(quote_start)s, %(quote_end)s, %(event_date)s
+  where not exists (select 1 from found)
+  returning id
+)
+select id from found union all select id from added
+"""
+
+
+def is_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
 class PostgresPageStore:
     """PageStore on PostgreSQL (DATABASE_URL), through a small connection pool."""
 
@@ -142,6 +195,31 @@ class PostgresPageStore:
         except psycopg.Error as exc:
             raise StoreError(f"could not read the cache for {url}: {type(exc).__name__}") from exc
         return StoredSnapshot.model_validate(row) if row else None
+
+    async def snapshot(self, snapshot_id: str) -> StoredSnapshot | None:
+        if not is_uuid(snapshot_id):
+            return None
+        try:
+            async with self._pool.connection() as conn:
+                cur = conn.cursor(row_factory=dict_row)
+                await cur.execute(_SNAPSHOT_SQL, {"id": snapshot_id})
+                row = await cur.fetchone()
+        except psycopg.Error as exc:
+            raise StoreError(f"could not read snapshot {snapshot_id}: {type(exc).__name__}") from exc
+        return StoredSnapshot.model_validate(row) if row else None
+
+    async def save_facts(self, facts: list[NewFact]) -> list[str]:
+        ids: list[str] = []
+        try:
+            async with self._pool.connection() as conn, conn.transaction():
+                for fact in facts:
+                    row = await (await conn.execute(_SAVE_FACT_SQL, fact.model_dump())).fetchone()
+                    if row is None:
+                        raise StoreError("could not save a fact: no id returned")
+                    ids.append(str(row[0]))
+        except psycopg.Error as exc:
+            raise StoreError(f"could not save facts: {type(exc).__name__}") from exc
+        return ids
 
 
 @asynccontextmanager

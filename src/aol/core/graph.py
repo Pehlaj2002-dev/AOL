@@ -1,6 +1,7 @@
 """The research graph (LangGraph). Stages follow docs/PRD.md §3:
 
-    fill_slots → plan → [hitl_confirm if human_in_loop; "edit" goes back to plan] → plan_check
+    fill_slots → plan → plan_check (a failed check goes back to plan once)
+    → [hitl_confirm if human_in_loop: the user only ever sees a plan that passed; "edit" goes back to plan]
     → research x N in parallel (one per angle) → coverage (+ one gap round, never two)
     → angle_notes → write → verify (+ one rewrite, never two) → brief_check → save
 
@@ -53,6 +54,8 @@ Graph = CompiledStateGraph[JobState, None, JobState, JobState]
 def check_plan(state: JobState) -> list[str]:
     """Plan check (PRD §3 step 4): the plan validates and fits the depth. Returns the problems."""
     request = JobRequest.model_validate(state["request"])
+    if state.get("plan") is None:
+        return ["no plan: the planner call failed (see flags)"]
     try:
         Plan.model_validate(state.get("plan")).check_depth(request.depth)
     except ValidationError as exc:
@@ -60,6 +63,13 @@ def check_plan(state: JobState) -> list[str]:
     except ValueError as exc:
         return [str(exc)]
     return []
+
+
+def needs_review(state: JobState) -> bool:
+    """HITL is on and the user has not confirmed this plan yet (plan resets `review` on every new plan)."""
+    review = state.get("review")
+    confirmed = review is not None and review["action"] == "confirm"
+    return bool(state["request"].get("human_in_loop")) and not confirmed
 
 
 def research_tasks(state: JobState, angle_ids: list[str] | None, round_: int) -> list[Send]:
@@ -107,18 +117,17 @@ def build_graph(
         await mark(state, "awaiting_confirmation")
         # Pauses the job here until `Command(resume=...)`. No timeout: it waits as long as it takes (FR4).
         answer = interrupt({"plan": state.get("plan"), "plan_version": state.get("plan_version", 1)})
-        review = (
-            Review(action="edit", edits=str(answer.get("edits", "")))
-            if answer.get("action") == "edit"
-            else (Review(action="confirm"))
-        )
-        return {"review": review, "status": "awaiting_confirmation"}
+        if answer.get("action") == "edit":
+            return {"review": Review(action="edit", edits=str(answer.get("edits", ""))), "status": "planning"}
+        await mark(state, "researching")
+        return {"review": Review(action="confirm"), "status": "researching"}
 
     async def plan_check(state: JobState) -> dict[str, Any]:
         problems = check_plan(state)
         if not problems:
-            await mark(state, "researching")
-            return {"plan_errors": [], "plan_attempts": 0, "status": "researching"}
+            status: JobStatus = "awaiting_confirmation" if needs_review(state) else "researching"
+            await mark(state, status)
+            return {"plan_errors": [], "plan_attempts": 0, "status": status}
         failures = state.get("plan_attempts", 0) + 1
         update: dict[str, Any] = {"plan_errors": problems, "plan_attempts": failures}
         if failures >= MAX_PLAN_ATTEMPTS:
@@ -178,18 +187,19 @@ def build_graph(
 
     # ---- routing ----
 
-    def after_plan(state: JobState) -> str:
-        return "hitl_confirm" if state["request"].get("human_in_loop") else "plan_check"
-
-    def after_hitl(state: JobState) -> str:
+    def after_hitl(state: JobState) -> str | list[Send]:
         review = state.get("review")
-        return "plan" if review and review["action"] == "edit" else "plan_check"
+        if review and review["action"] == "edit":
+            return "plan"
+        return research_tasks(state, None, round_=1)
 
     def after_plan_check(state: JobState) -> str | list[Send]:
         if state.get("error"):
             return "fail"
         if state.get("plan_errors"):
             return "plan"  # one retry, with the problems (FR3)
+        if needs_review(state):
+            return "hitl_confirm"
         return research_tasks(state, None, round_=1)
 
     def after_coverage(state: JobState) -> str | list[Send]:
@@ -215,9 +225,9 @@ def build_graph(
 
     graph.add_edge(START, "fill_slots")
     graph.add_edge("fill_slots", "plan")
-    graph.add_conditional_edges("plan", after_plan, ["hitl_confirm", "plan_check"])
-    graph.add_conditional_edges("hitl_confirm", after_hitl, ["plan", "plan_check"])
-    graph.add_conditional_edges("plan_check", after_plan_check, ["fail", "plan", "research"])
+    graph.add_edge("plan", "plan_check")
+    graph.add_conditional_edges("hitl_confirm", after_hitl, ["plan", "research"])
+    graph.add_conditional_edges("plan_check", after_plan_check, ["fail", "plan", "hitl_confirm", "research"])
     graph.add_edge("research", "coverage")
     graph.add_conditional_edges("coverage", after_coverage, ["research", "angle_notes"])
     graph.add_edge("angle_notes", "write")

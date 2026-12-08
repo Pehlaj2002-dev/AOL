@@ -14,7 +14,7 @@ import pytest
 
 from aol.config import Settings
 from aol.mcp_server.contracts import ToolStatus
-from aol.mcp_server.store import NewSnapshot, open_page_store
+from aol.mcp_server.store import NewFact, NewSnapshot, open_page_store
 
 # Read at import time: the autouse fixture in conftest.py empties DATABASE_URL for every other test.
 DB = os.environ.get("AOL_TEST_DATABASE_URL") or Settings().database_url.get_secret_value()
@@ -86,3 +86,34 @@ async def test_usage_log_counts_todays_searches() -> None:
     finally:
         with psycopg.connect(DB, autocommit=True) as conn:
             conn.execute("delete from usage_log where name = %s", (name,))
+
+
+async def test_snapshot_by_id_and_facts_saved_once() -> None:
+    host = f"aol-test-{uuid.uuid4().hex[:8]}.example"
+    url = f"https://{host}/page"
+    try:
+        async with open_page_store(DB) as (store, note):
+            assert store is not None, note
+            sid = await store.save(
+                NewSnapshot(url=url, status=ToolStatus.OK, text="Apex employs 120 people.")
+            )
+            snapshot = await store.snapshot(sid)
+            assert snapshot is not None
+            assert (snapshot.url, snapshot.text) == (url, "Apex employs 120 people.")
+            assert await store.snapshot("not-a-uuid") is None
+            assert await store.snapshot(str(uuid.uuid4())) is None
+            fact = NewFact(
+                snapshot_id=sid,
+                statement="120 staff",
+                quote="employs 120 people",
+                quote_start=5,
+                quote_end=23,
+            )
+            first = await store.save_facts([fact, fact.model_copy(update={"quote_start": 0})])
+            again = await store.save_facts([fact.model_copy(update={"statement": "reworded"})])
+            assert len(set(first)) == 2
+            assert again == first[:1]  # same snapshot and span: the saved fact is reused
+    finally:
+        with psycopg.connect(DB, autocommit=True) as conn:
+            conn.execute("delete from pages where url like %s", (f"https://{host}/%",))
+            conn.execute("delete from domains where host = %s", (host,))

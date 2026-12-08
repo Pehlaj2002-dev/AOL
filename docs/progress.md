@@ -24,11 +24,12 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 - [x] LangGraph skeleton: all 11 stages as placeholders, parallel research, gap round once, rewrite once, Postgres checkpointer (ADR 0009), `aol run` / `resume` / `status`
 
 ## Thu Dec 10: facts, models, planner
-- [ ] `extract_facts` with exact-quote check (+ injection fence, ADR 0007)
-- [ ] Model adapter: Jev + Qwen, both local in Ollama; JSON schema check, retry, fallback
+- [x] `extract_facts` with exact-quote check (+ injection fence, ADR 0007)
+- [x] Model adapter: Jev + Qwen, both local in Ollama; JSON schema check, retry, fallback (harness/models.py)
 - [x] Install Ollama + one 7–8B model on the MacBook (Ollama 0.40.21, qwen3:8b)
 - [x] Local Jev: autotrust-jev:9b-nvfp4 in Ollama, tested Noul / Choice / Score
-- [ ] Planner prompt + plan schema check
+- [x] fill_slots: entity search, Qwen slots, Jev subject check; asks the user instead of assuming
+- [x] Planner prompt + plan schema check (Qwen; code repairs shares, every finding needs an angle, plan checked before HITL review)
 
 ## Fri Dec 11: memory, coverage, budget
 - [ ] `memory_lookup` and `check_coverage`
@@ -36,7 +37,7 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 - [ ] 15 eval queries (5 local Pakistani) with ideal angles
 
 ## Mon Dec 14: HITL and sub-agents
-- [~] HITL pause/resume in the CLI (done in the skeleton), revise prompt (to do)
+- [x] HITL pause/resume in the CLI, revise prompt (also used for plan-check retries)
 - [ ] Context builder
 - [ ] Sub-agent loop: parallel tool calls, loop guard, fetch only known URLs (ADR 0007)
 
