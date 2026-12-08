@@ -69,3 +69,20 @@ async def test_save_and_read_back_from_postgres() -> None:
         with psycopg.connect(DB, autocommit=True) as conn:
             conn.execute("delete from pages where url like %s", (f"https://{host}/%",))
             conn.execute("delete from domains where host = %s", (host,))
+
+
+async def test_usage_log_counts_todays_searches() -> None:
+    from aol.harness.usage import open_usage_log
+
+    name = f"aol-test-{uuid.uuid4().hex[:8]}"
+    try:
+        async with open_usage_log(DB) as (log, note):
+            assert log is not None, note
+            before = await log.today()
+            await log.record("search", name, searches=1)
+            await log.record("model", name)
+            after = await log.today()
+        assert after.searches - before.searches == 1
+    finally:
+        with psycopg.connect(DB, autocommit=True) as conn:
+            conn.execute("delete from usage_log where name = %s", (name,))

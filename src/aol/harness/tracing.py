@@ -87,7 +87,7 @@ class Tracer:
         """Show a tool finishing and record the event."""
         ms = int((time.perf_counter() - started) * 1000)
         colour = "green" if result.status is ToolStatus.OK else "red"
-        line = f"[bold {colour}]◀ tool {name}[/]  {result.status.value}  {ms} ms  ${result.cost_usd:.4f}"
+        line = f"[bold {colour}]◀ tool {name}[/]  {result.status.value}  {ms} ms"
         self._print(f"{line}  {escape(summarize(result))}")
         self.events.append(
             TraceEvent(

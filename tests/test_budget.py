@@ -10,7 +10,7 @@ def test_share_scales_budget() -> None:
 
 
 def test_charge_raises_when_exhausted() -> None:
-    b = Budget(rounds=1, pages=10, cost_usd=1.0)
+    b = Budget(rounds=1, pages=10)
     with pytest.raises(BudgetExceeded):
         b.charge(rounds=1)
 

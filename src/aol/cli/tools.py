@@ -16,9 +16,11 @@ from rich.table import Table
 from aol.cli.options import DepthChoice
 from aol.config import get_settings
 from aol.core.regions import country_name
-from aol.harness.budget import Budget
+from aol.core.state import Depth
+from aol.harness.budget import Budget, depth_caps
 from aol.harness.registry import connect_registry
 from aol.harness.tracing import Tracer
+from aol.harness.usage import open_usage_log
 from aol.mcp_server.contracts import ToolResult, ToolStatus
 from aol.mcp_server.store import open_page_store
 from aol.mcp_server.tools import fetch as fetch_tool
@@ -53,7 +55,12 @@ async def run_search(
         inputs["provider"] = provider.name
         started = tracer.tool_start("search", inputs)
         result = await search_tool.search(
-            provider, query, max_results=max_results, country=country, store=store, store_note=store_note
+            provider,
+            query,
+            max_results=max_results,
+            country=country,
+            store=store,
+            store_note=store_note,
         )
         tracer.tool_end("search", started, inputs, result)
     return result, provider.name
@@ -221,8 +228,8 @@ def print_result(name: str, result: ToolResult) -> None:
     elif result.status is ToolStatus.OK and name == "fetch":
         print_pages(result)
     left = result.data.get("budget_left", {})
-    pages, cost, rounds = left.get("pages"), left.get("cost_usd"), left.get("rounds")
-    console.print(f"   [dim]budget left: {pages} pages, ${cost}, {rounds} rounds[/dim]")
+    pages, rounds, searches = (left.get(k) for k in ("pages", "rounds", "searches"))
+    console.print(f"   [dim]budget left: {pages} pages, {searches} searches, {rounds} rounds[/dim]")
 
 
 @tool_app.command("call")
@@ -247,6 +254,34 @@ def call_command(
 
 
 async def _run_calls(calls: list[tuple[str, dict[str, Any]]], budget: Budget, tracer: Tracer) -> None:
-    async with connect_registry(budget, tracer) as registry:
-        for name, args in calls:
-            print_result(name, await registry.call(name, args))
+    database_url = get_settings().database_url.get_secret_value()
+    async with open_usage_log(database_url) as (usage, usage_note):
+        if usage_note:
+            console.print(f"[yellow]Note:[/yellow] {usage_note}")
+        async with connect_registry(budget, tracer, usage=usage) as registry:
+            for name, args in calls:
+                print_result(name, await registry.call(name, args))
+
+
+@tool_app.command("budget")
+def budget_command() -> None:
+    """Show the per-job limits by depth and today's searches against the daily limit."""
+    asyncio.run(_show_budget())
+
+
+async def _show_budget() -> None:
+    settings = get_settings()
+    table = Table(title="Per job (by --depth)")
+    for column in ("depth", "rounds", "pages", "searches"):
+        table.add_column(column, justify="right" if column != "depth" else "left")
+    depths: tuple[Depth, ...] = ("quick", "standard", "deep")
+    for depth in depths:
+        caps = depth_caps(depth, settings)
+        table.add_row(depth, *(str(caps[k]) for k in ("rounds", "pages", "searches")))
+    console.print(table)
+    async with open_usage_log(settings.database_url.get_secret_value()) as (usage, note):
+        if usage is None:
+            console.print(f"[yellow]{note}[/yellow]")
+            return
+        used = await usage.today()
+    console.print(f"Searches today: {used.searches} of {settings.aol_daily_searches} (AOL_DAILY_SEARCHES)")

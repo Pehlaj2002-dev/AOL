@@ -77,8 +77,8 @@ def tools() -> FakeTools:
     return FakeTools()
 
 
-def budget(pages: int = 30, cost_usd: float = 0.5) -> Budget:
-    return Budget(rounds=8, pages=pages, cost_usd=cost_usd)
+def budget(pages: int = 30) -> Budget:
+    return Budget(rounds=8, pages=pages)
 
 
 # ---- discovery ----
@@ -121,23 +121,22 @@ async def test_bad_arguments_are_invalid_and_nothing_is_sent(
 
 
 async def test_used_up_budget_refuses_and_nothing_is_sent(tools: FakeTools) -> None:
-    spent = budget(cost_usd=0.02)
-    async with connect_registry(spent, server=tools.server) as reg:
-        first = await reg.call("search", {"query": "one"})  # costs 0.01
-        second = await reg.call("search", {"query": "two"})  # costs 0.01 -> nothing left
+    async with connect_registry(budget(pages=1), server=tools.server) as reg:
+        first = await reg.call("search", {"query": "one"})
+        second = await reg.call("fetch", {"urls": [A]})  # takes the only page -> nothing left
         third = await reg.call("search", {"query": "three"})
     assert first.status is ToolStatus.OK
     assert second.data["budget_exhausted"] is True
     assert third.status is ToolStatus.REFUSED
     assert "budget used up" in str(third.error)
-    assert tools.names_sent() == ["search", "search"]
+    assert tools.names_sent() == ["search", "fetch"]
 
 
 async def test_every_result_says_what_budget_is_left(tools: FakeTools) -> None:
-    async with connect_registry(budget(pages=30, cost_usd=0.5), server=tools.server) as reg:
+    async with connect_registry(budget(pages=30), server=tools.server) as reg:
         await reg.call("search", {"query": "Apex"})
         result = await reg.call("fetch", {"urls": [A, B]})
-    assert result.data["budget_left"] == {"rounds": 8, "pages": 28, "cost_usd": 0.49}
+    assert result.data["budget_left"] == {"rounds": 8, "pages": 28, "searches": 999}
 
 
 # ---- check 3: repeat query ----
@@ -221,7 +220,7 @@ async def test_fetch_is_capped_to_the_pages_left(tools: FakeTools) -> None:
 
 async def test_no_more_than_5_calls_run_at_once(tools: FakeTools) -> None:
     tools.delay_s = 0.05
-    async with connect_registry(budget(cost_usd=5), server=tools.server) as reg:
+    async with connect_registry(budget(), server=tools.server) as reg:
         results = await asyncio.gather(*(reg.call("search", {"query": f"q{n}"}) for n in range(9)))
     assert all(r.status is ToolStatus.OK for r in results)
     assert tools.most_in_flight == 5

@@ -7,13 +7,15 @@ enforces the per-job rules, which only it can know (AGENTS.md rule 7). Every cal
 in this order; a check that says no returns a ToolResult with the reason and sends nothing:
 
     1. known tool, arguments valid against the tool's own schema      -> invalid_input
-    2. job budget not used up (rounds, pages, cost)                    -> refused
-    3. search: the same query was not already searched in this job     -> refused
+    2. job budget not used up (rounds, pages)                          -> refused
+    3. search: the same query was not already searched in this job,
+       and the job's search allowance is not used up                  -> refused
     4. fetch: drop URLs already fetched in this job                    -> skipped
     5. fetch: drop URLs that did not come from a search result, a
        fetched page or the user (ADR 0007: pages cannot invent URLs)   -> skipped
     6. fetch: no more URLs than pages left in the budget               -> skipped
     7. at most 5 calls in flight at once (budget.MAX_PARALLEL_CALLS)  -> waits
+    8. search: the daily search limit across jobs (usage.py, ADR 0008) -> refused
 
 Then the call is sent with a time limit and one retry on a timeout or broken connection (never on a
 tool's own answer, such as "blocked"). Every result says what budget is left (`data.budget_left`).
@@ -33,8 +35,10 @@ from mcp import Client, StdioServerParameters
 from mcp.server.mcpserver import MCPServer
 from pydantic import ValidationError
 
+from aol.config import Settings, get_settings
 from aol.harness.budget import MAX_PARALLEL_CALLS, Budget, BudgetExceeded
 from aol.harness.tracing import Tracer
+from aol.harness.usage import UsageLog, over_limit
 from aol.mcp_server.contracts import ToolResult, ToolStatus
 
 TIMEOUTS_S: dict[str, float] = {"search": 30.0, "fetch": 60.0}  # per attempt
@@ -65,10 +69,19 @@ def _refused(reason: str, **data: Any) -> ToolResult:
 class ToolRegistry:
     """Runs tool calls for one job. Create it with `connect_registry`."""
 
-    def __init__(self, client: Client, budget: Budget, tracer: Tracer | None = None) -> None:
+    def __init__(
+        self,
+        client: Client,
+        budget: Budget,
+        tracer: Tracer | None = None,
+        usage: UsageLog | None = None,
+        settings: Settings | None = None,
+    ) -> None:
         self._client = client
         self.budget = budget
         self.tracer = tracer or Tracer()
+        self.usage = usage  # None: no database, so only the per-job limits apply
+        self.settings = settings or get_settings()
         self.tools: dict[str, ToolSpec] = {}
         self.known_urls: set[str] = set()  # url_key of every URL an agent may fetch
         self._validators: dict[str, Draft202012Validator] = {}
@@ -105,10 +118,10 @@ class ToolRegistry:
             reason = f"job budget used up (left: {self.budget.remaining()})"
             self.tracer.check("budget", reason)
             return _refused(reason)
-        if name == "search" and self.budget.is_repeat_query(str(args["query"])):
-            reason = f"already searched in this job: {args['query']!r}"
-            self.tracer.check("repeat query", reason)
-            return _refused(reason)
+        if name == "search":
+            refusal = self._check_search(str(args["query"]))
+            if refusal:
+                return refusal
 
         skipped: list[dict[str, str]] = []
         if name == "fetch":
@@ -117,13 +130,56 @@ class ToolRegistry:
                 return _refused("no URL left to fetch after the job's checks", skipped=skipped)
             args = {**args, "urls": send}
 
+        refusal = await self._check_daily_searches(name)
+        if refusal:
+            return refusal
+
         async with self._slots:
             result = await self._send(name, args)
+        await self._record_usage(name, result)
         self._learn_urls(name, result)
         if skipped:
             result.data["skipped"] = skipped
-        self._charge(cost_usd=result.cost_usd, result=result)
+        self._charge(result=result)
         return result
+
+    def _check_search(self, query: str) -> ToolResult | None:
+        """Check 3. Takes one search from the allowance at once, so parallel calls cannot overrun it."""
+        if self.budget.remaining()["searches"] <= 0:
+            reason = f"search allowance used up ({self.budget.searches} per job)"
+            self.tracer.check("search budget", reason)
+            return _refused(reason)
+        if self.budget.is_repeat_query(query):
+            reason = f"already searched in this job: {query!r}"
+            self.tracer.check("repeat query", reason)
+            return _refused(reason)
+        self._charge(searches=1)
+        return None
+
+    async def _check_daily_searches(self, name: str) -> ToolResult | None:
+        """Check 8: the daily search limit across jobs. Only search is limited."""
+        if self.usage is None or name != "search":
+            return None
+        try:
+            used = await self.usage.today()
+        except Exception as exc:  # the log cannot be read: fail closed, so free search credits are not burnt
+            unreadable = f"usage log unreadable ({type(exc).__name__}); searches stop until it is back"
+            self.tracer.check("search limit", unreadable)
+            return _refused(unreadable)
+        over = over_limit(used, self.settings, searches=1)
+        if over:
+            self.tracer.check("search limit", over)
+            return _refused(over)
+        return None
+
+    async def _record_usage(self, name: str, result: ToolResult) -> None:
+        if self.usage is None or name != "search" or result.status is ToolStatus.INVALID_INPUT:
+            return
+        try:
+            await self.usage.record("search", name, searches=1)
+        except Exception as exc:  # the search already ran; say it was not counted
+            result.data["usage_note"] = f"search not counted ({type(exc).__name__})"
+            self.tracer.check("usage log", result.data["usage_note"])
 
     def _invalid(self, name: str, args: dict[str, Any]) -> str | None:
         if name not in self.tools:
@@ -158,9 +214,9 @@ class ToolRegistry:
         self._charge(pages=len(send))  # charged now, so a parallel call sees the pages as taken
         return send, skipped
 
-    def _charge(self, *, pages: int = 0, cost_usd: float = 0.0, result: ToolResult | None = None) -> None:
+    def _charge(self, *, pages: int = 0, searches: int = 0, result: ToolResult | None = None) -> None:
         try:
-            self.budget.charge(pages=pages, cost_usd=cost_usd)
+            self.budget.charge(pages=pages, searches=searches)
         except BudgetExceeded:
             if result is not None:
                 result.data["budget_exhausted"] = True
@@ -219,10 +275,11 @@ async def connect_registry(
     budget: Budget,
     tracer: Tracer | None = None,
     server: MCPServer[Any] | StdioServerParameters | None = None,
+    usage: UsageLog | None = None,
 ) -> AsyncIterator[ToolRegistry]:
     """Connect to the tools server (stdio subprocess by default; tests pass the server object to run it
     in-process) and yield a registry with its tool list loaded."""
     async with Client(server or stdio_server()) as client:
-        registry = ToolRegistry(client, budget, tracer)
+        registry = ToolRegistry(client, budget, tracer, usage)
         await registry.load_tools()
         yield registry
