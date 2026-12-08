@@ -1,13 +1,16 @@
 """The research graph's flow and limits, with placeholder stages and an in-memory checkpointer."""
 
 import contextlib
+from collections.abc import AsyncIterator
 from typing import Any
 
+import pytest
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from typer.testing import CliRunner
 
+from aol.cli import jobs as cli_jobs
 from aol.cli.main import app
 from aol.core.graph import Graph, build_graph
 from aol.core.job import JobState, JobStatus, ResearchTask, VerifyResult
@@ -66,22 +69,22 @@ async def test_without_hitl_runs_every_stage_with_parallel_research() -> None:
     assert jobs.statuses == ["planning", "researching", "writing", "verifying", "done"]
 
 
-async def test_hitl_pauses_after_plan_and_edit_goes_back_to_plan() -> None:
+async def test_hitl_pauses_after_the_checked_plan_and_edit_goes_back_to_plan() -> None:
     jobs = FakeJobs()
     graph = graph_with(jobs=jobs)
-    assert await run(graph, start(hitl=True)) == ["fill_slots", "plan"]
+    assert await run(graph, start(hitl=True)) == ["fill_slots", "plan", "plan_check"]
     paused = await graph.aget_state(CONFIG)
     assert paused.next == ("hitl_confirm",)
     assert jobs.statuses[-1] == "awaiting_confirmation"
 
     ran = await run(graph, Command(resume={"action": "edit", "edits": "focus on pricing"}))
-    assert ran == ["hitl_confirm", "plan"]  # revised plan, shown again
+    assert ran == ["hitl_confirm", "plan", "plan_check"]  # revised plan, checked, shown again
     revised = (await graph.aget_state(CONFIG)).values
     assert revised["plan_version"] == 2
     assert "focus on pricing" in revised["plan"]["planning_notes"]
 
     ran = await run(graph, Command(resume={"action": "confirm"}))
-    assert ran[:2] == ["hitl_confirm", "plan_check"]
+    assert ran[:2] == ["hitl_confirm", "research"]
     assert (await graph.aget_state(CONFIG)).values["status"] == "done"
 
 
@@ -208,7 +211,13 @@ async def test_crashed_job_resumes_from_its_last_saved_stage() -> None:
     assert (await graph.aget_state(CONFIG)).values["status"] == "done"
 
 
-def test_aol_run_streams_every_stage_without_a_database() -> None:
+def test_aol_run_streams_every_stage_without_a_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    @contextlib.asynccontextmanager
+    async def no_tools(depth: str) -> AsyncIterator[None]:
+        yield None
+
+    monkeypatch.setattr(cli_jobs, "Stages", lambda **_: Stages())  # placeholder stages: no Ollama
+    monkeypatch.setattr(cli_jobs, "open_tools", no_tools)  # no MCP server subprocess
     result = CliRunner().invoke(app, ["run", "What is Tavily's free plan?", "--depth", "quick"])
     assert result.exit_code == 0, result.output
     assert "job state kept in memory only" in result.output

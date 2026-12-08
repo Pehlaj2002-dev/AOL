@@ -135,6 +135,7 @@ class Models(Protocol):
         schema: type[T],
         values: dict[str, str] | None = None,
         untrusted: dict[str, str] | None = None,
+        max_output_tokens: int | None = None,
     ) -> T: ...
 
     async def decide(self, state: str, questions: dict[str, Question]) -> dict[str, Decision]: ...
@@ -223,10 +224,13 @@ class ModelClient:
         schema: type[T],
         values: dict[str, str] | None = None,
         untrusted: dict[str, str] | None = None,
+        max_output_tokens: int | None = None,
     ) -> T:
         """Ask the text model for an answer shaped like `schema`. One retry with the error, then
-        `ModelOutputInvalid`. `untrusted`: page text and quotes, fenced and cut (ADR 0007)."""
+        `ModelOutputInvalid`. `untrusted`: page text and quotes, fenced and cut (ADR 0007).
+        `max_output_tokens`: for long answers such as a plan; default AOL_MAX_OUTPUT_TOKENS."""
         s = self.settings
+        out_tokens = max_output_tokens or s.aol_max_output_tokens
         text = prompt.render(**(values or {}))
         if untrusted:
             text = fence(text, untrusted, s.aol_extract_max_input_tokens)
@@ -235,7 +239,7 @@ class ModelClient:
         started = time.perf_counter()
         try:
             for attempt in (1, 2):
-                reply = await self._chat(messages, schema.model_json_schema(), len(text))
+                reply = await self._chat(messages, schema.model_json_schema(), len(text), out_tokens)
                 call.tokens_in += int(reply.get("prompt_eval_count", 0))
                 call.tokens_out += int(reply.get("eval_count", 0))
                 content = str(reply.get("message", {}).get("content", ""))
@@ -273,7 +277,7 @@ class ModelClient:
             self._record(call, started)
 
     async def _chat(
-        self, messages: list[dict[str, str]], schema: dict[str, Any], prompt_chars: int
+        self, messages: list[dict[str, str]], schema: dict[str, Any], prompt_chars: int, out_tokens: int
     ) -> dict[str, Any]:
         s = self.settings
         body = {
@@ -285,8 +289,8 @@ class ModelClient:
             "keep_alive": s.aol_model_keep_alive,
             "options": {
                 "temperature": 0,
-                "num_predict": s.aol_max_output_tokens,
-                "num_ctx": context_size(prompt_chars, s.aol_max_output_tokens),
+                "num_predict": out_tokens,
+                "num_ctx": context_size(prompt_chars, out_tokens),
             },
         }
         return await self._post("/api/chat", body, s.aol_text_model)

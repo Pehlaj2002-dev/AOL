@@ -60,6 +60,8 @@ class JobState(TypedDict):
     job_id: str
     request: dict[str, Any]  # JobRequest, as JSON
     status: NotRequired[JobStatus]
+    slots: NotRequired[dict[str, Any] | None]  # Slots, as JSON (fill_slots)
+    entity_matches: NotRequired[list[dict[str, str]]]  # title, site, snippet from fill_slots' search
     plan: NotRequired[dict[str, Any] | None]  # Plan, as JSON
     plan_version: NotRequired[int]
     plan_attempts: NotRequired[int]

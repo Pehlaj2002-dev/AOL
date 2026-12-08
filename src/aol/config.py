@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     aol_daily_searches: int = 60  # 14 days x 60 = 840, inside Tavily's free 1,000 a month
     # Model call limits: keep local model calls short (used by the model adapter and extract_facts, day 3).
     aol_max_output_tokens: int = 2000
+    aol_plan_max_output_tokens: int = 5000  # a plan with 8 angles is long
     aol_extract_max_input_tokens: int = 6000  # page text is cut to this before extract_facts
 
     aol_user_agent: str = "AOL-ResearchBot/1.0"

@@ -30,6 +30,7 @@ class FakeModels:
         schema: type[T],
         values: dict[str, str] | None = None,
         untrusted: dict[str, str] | None = None,
+        max_output_tokens: int | None = None,
     ) -> T:
         self.prompts.append((prompt.name, values or {}, untrusted or {}))
         queue = self.answers.get(prompt.name)

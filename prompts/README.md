@@ -21,7 +21,7 @@ Rules:
 | --- | --- | --- |
 | fill_slots.md | 1. Fill slots | cheap |
 | planner.md | 2. Plan | strong |
-| planner_revise.md | 3. HITL edits | strong |
+| planner_revise.md | 3. HITL edits, and the retry after a failed plan check | strong |
 | subagent.md | 5. Research loop | agent |
 | extract_facts.md | 5. Fact extraction (MCP tool) | cheap |
 | coverage.md | 6. Coverage check | cheap |

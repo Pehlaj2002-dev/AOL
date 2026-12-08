@@ -37,6 +37,13 @@ def test_unknown_finding_is_rejected() -> None:
         Plan.model_validate(bad)
 
 
+def test_every_required_finding_needs_an_angle() -> None:
+    bad = _plan()
+    bad["brief"]["required_findings"].append("Who decides on technology")
+    with pytest.raises(ValidationError, match="no subagent serves"):
+        Plan.model_validate(bad)
+
+
 def test_default_must_be_an_option() -> None:
     bad = _plan(
         questions_for_user=[{"question": "Which?", "why": "x", "options": ["A", "B"], "default": "C"}]
