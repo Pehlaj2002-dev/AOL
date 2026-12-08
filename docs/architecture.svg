@@ -113,10 +113,10 @@
     <text class="s" x="640" y="210" text-anchor="middle" dominant-baseline="central">aol eval --tag</text></g>
   <path d="M580 175 L568 175 L562 175" class="arr" marker-end="url(#a)"/>
 
-  <!-- Right column: Supabase -->
+  <!-- Right column: Postgres -->
   <g class="bl"><rect x="580" y="275" width="120" height="300" rx="12"/>
-    <text class="ct" x="640" y="295" text-anchor="middle" dominant-baseline="central">Supabase</text>
-    <text class="s" x="640" y="325" text-anchor="middle" dominant-baseline="central">Postgres</text>
+    <text class="ct" x="640" y="295" text-anchor="middle" dominant-baseline="central">Postgres</text>
+    <text class="s" x="640" y="325" text-anchor="middle" dominant-baseline="central">+ pgvector</text>
     <text class="s" x="640" y="345" text-anchor="middle" dominant-baseline="central">Checkpointer</text>
     <text class="s" x="640" y="365" text-anchor="middle" dominant-baseline="central">agent_steps</text>
     <text class="s" x="640" y="385" text-anchor="middle" dominant-baseline="central">usage_logs</text>

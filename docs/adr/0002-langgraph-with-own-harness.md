@@ -1,6 +1,6 @@
 # 0002: LangGraph for orchestration, our own runtime harness
 
-- Status: accepted
+- Status: accepted (storage location superseded by 0005: plain Postgres, not Supabase)
 - Date: 2026-12-07
 
 ## Context

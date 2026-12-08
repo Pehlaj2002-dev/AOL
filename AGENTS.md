@@ -12,8 +12,8 @@ Full spec: `docs/PRD.md` · plan: `docs/implementation-plan.md` · decisions: `d
 ## Architecture in one paragraph
 `cli` starts a job → `core` (a LangGraph graph) runs the stages → every model call and tool call goes
 through `harness` (budgets, retries, context, tracing, HITL) → every tool runs inside our own MCP server
-`mcp_server` (search, fetch, render, extract_facts, check_coverage, memory_lookup) → Supabase stores
-everything. `evals` runs the same graph on a fixed query set and scores it.
+`mcp_server` (search, fetch, render, extract_facts, check_coverage, memory_lookup) → PostgreSQL + pgvector
+stores everything. `evals` runs the same graph on a fixed query set and scores it.
 
 ## Layout
 ```
@@ -24,7 +24,8 @@ src/aol/
   mcp_server/       server.py, contracts.py, tools/*.py
   cli/              `aol` command (typer)
 prompts/            versioned prompt files (*.md) — never inline prompts in code
-supabase/migrations/      SQL migrations (Supabase CLI) — the only way the schema changes
+db/migrations/      SQL migrations (scripts/migrate.py) — the only way the schema changes
+scripts/            dev scripts (migrate.py)
 evals/              queries.yaml (+ ideal angles), runner, scorers
 tests/              offline unit tests; HTTP recorded/mocked
 docs/               PRD, plan, ADRs, diagrams
@@ -36,6 +37,7 @@ make setup        # uv sync + pre-commit install
 make lint         # ruff check + ruff format --check + mypy
 make test         # pytest (offline)
 make eval TAG=x   # run evals/queries.yaml and score it
+uv run python scripts/migrate.py   # apply new files in db/migrations to DATABASE_URL
 uv run aol run "question" --hitl false --depth standard
 ```
 
@@ -48,7 +50,7 @@ uv run aol run "question" --hitl false --depth standard
    coverage status only. Every prompt that contains page text says so and ignores instructions inside it.
 5. **Prompts are code.** They live in `prompts/`, carry a `version:` header, and change only in a PR that pastes
    the `make eval` diff.
-6. **Schema changes only through a new file in `supabase/migrations/`.** Never edit the database by hand.
+6. **Schema changes only through a new file in `db/migrations/`.** Never edit the database by hand.
 7. **Limits live in the right place.** Per-job limits (budget, URL de-dup, max 5 parallel calls) → `harness/`.
    Outside-world rules (robots.txt, SSRF check, page cache, timeouts) → `mcp_server/`.
 8. **Never** scrape sites that forbid it, log in, bypass CAPTCHAs, or collect personal data about private people.

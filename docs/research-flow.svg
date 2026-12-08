@@ -170,7 +170,7 @@
 
   <g class="wh"><rect class="b" x="170" y="1178" width="340" height="62" rx="8"/>
     <text class="h" x="340" y="1195" text-anchor="middle" dominant-baseline="central">Save + learn</text>
-    <text class="s" x="340" y="1213" text-anchor="middle" dominant-baseline="central">Supabase: report, facts, RAG index, run log</text>
+    <text class="s" x="340" y="1213" text-anchor="middle" dominant-baseline="central">Postgres: report, facts, RAG index, run log</text>
     <text class="s" x="340" y="1229" text-anchor="middle" dominant-baseline="central">Angle stats; weak reports flagged for review</text></g>
   <g class="tag"><rect x="448" y="1184" width="56" height="16" rx="8"/><text x="476" y="1192" text-anchor="middle" dominant-baseline="central">changed</text></g>
 

@@ -1,0 +1,20 @@
+# Local Postgres 16 with pgvector for development.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: aol-db
+    environment:
+      POSTGRES_USER: aol
+      POSTGRES_PASSWORD: aol
+      POSTGRES_DB: aol
+    ports:
+      - "5432:5432"
+    volumes:
+      - aol-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aol -d aol"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  aol-db-data:

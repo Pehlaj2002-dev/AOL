@@ -12,4 +12,3 @@ build/
 *.egg-info/
 reports/
 .DS_Store
-supabase/.temp/

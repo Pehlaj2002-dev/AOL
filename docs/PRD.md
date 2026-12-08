@@ -64,7 +64,7 @@ the NLI verification check.
 | Fetch | httpx + Trafilatura |
 | Browser | Playwright (Chromium), optional, only for `needs_render` pages |
 | Models | OpenRouter in three tiers: cheap, agent, strong |
-| Storage, memory | Supabase Postgres + pgvector |
+| Storage, memory | PostgreSQL 16+ with pgvector (plain Postgres, no hosted platform; ADR 0005) |
 
 The model adapter calls OpenRouter directly for planner, agents and writer; `extract_facts` calls it through the
 MCP server. Per-job limits live in the harness; outside-world rules live in the server.
@@ -146,7 +146,7 @@ full step log per job viewable from the CLI.
 | Cheap models break JSON | Schema validation, one retry, fallback model |
 | Prompt injection from pages | Previews only in agent context; pages treated as data |
 | Sites block server IPs | Fetch first, Tavily Extract / render fallback, skip blocked |
-| Supabase free tier limits | Pooled connections, store clean text not HTML, Pro plan budget |
+| Database size and connections grow with use | Connection pool, store clean text not HTML, cache pruning |
 | Quote match fails on formatting | Normalise whitespace and Unicode before matching |
 | Weak local (Pakistan) coverage | 5 local queries in evals; compare providers |
 

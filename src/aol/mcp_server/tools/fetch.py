@@ -49,7 +49,7 @@ async def fetch_one(client: httpx.AsyncClient, url: str, user_agent: str) -> Pag
     if len(text) < MIN_TEXT_CHARS:
         return PagePreview(url=url, status=ToolStatus.NEEDS_RENDER)
 
-    # TODO(day 2): save snapshot to Supabase (pages + page_snapshots), return its id,
+    # TODO(day 2): save snapshot to Postgres (pages + page_snapshots), return its id,
     # and serve from the 7-day cache before fetching.
     preview = " ".join(text.split()[:PREVIEW_WORDS])
     return PagePreview(url=url, status=ToolStatus.OK, preview=preview)

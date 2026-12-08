@@ -211,19 +211,3 @@ create function set_updated_at() returns trigger language plpgsql as $$
 begin new.updated_at = now(); return new; end $$;
 create trigger jobs_updated_at before update on jobs
 for each row execute function set_updated_at();
-
--- ---------- Row-level security: service role only in V1 ----------
-alter table jobs enable row level security;
-alter table plans enable row level security;
-alter table subagents enable row level security;
-alter table domains enable row level security;
-alter table pages enable row level security;
-alter table page_snapshots enable row level security;
-alter table facts enable row level security;
-alter table subagent_facts enable row level security;
-alter table fact_embeddings enable row level security;
-alter table angle_notes enable row level security;
-alter table reports enable row level security;
-alter table report_sentences enable row level security;
-alter table sentence_citations enable row level security;
-alter table agent_steps enable row level security;
