@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from rich.console import Console
 
 from aol.cli.jobs import resume_job, run_job, show_status
-from aol.cli.options import DepthChoice
+from aol.cli.options import DepthChoice, FormatChoice
 from aol.cli.tools import tool_app
 from aol.core.state import JobRequest
 
@@ -28,6 +28,7 @@ _OPTION_NAMES = {
     "time_range": "--since",
     "region": "--region",
     "context": "--context",
+    "report_format": "--format",
 }
 
 
@@ -88,6 +89,10 @@ def run(
         str | None,
         typer.Option(metavar="JSON", help='Facts about you or the task, e.g. \'{"team": "sales"}\''),
     ] = None,
+    report_format: Annotated[
+        FormatChoice,
+        typer.Option("--format", case_sensitive=False, help="Report as markdown or plain text"),
+    ] = FormatChoice.markdown,
 ) -> None:
     """Start a research job."""
     try:
@@ -99,6 +104,7 @@ def run(
                 "time_range": since,
                 "region": region,
                 "context": parse_context(context),
+                "report_format": report_format.value,
             }
         )
     except ValidationError as exc:

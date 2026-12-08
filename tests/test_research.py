@@ -111,7 +111,33 @@ async def test_unknown_numbers_and_repeated_queries_are_ignored() -> None:
     await Researcher(models, tools).run(task())
     searches = [a["query"] for n, a in tools.calls if n == "search"]
     assert searches == ["Claude Opus 5.1 pricing", "Opus 5.1 API price", "new query"]
-    assert "fetch" not in tools.names()
+    # round 1 read nothing (99 is unknown); the reads after it are the no-facts policy refusing "done"
+    assert tools.names()[:3] == ["search", "search", "search"]
+
+
+async def test_done_with_no_facts_is_refused_while_results_are_left() -> None:
+    tools = ScriptedTools()
+    off = [{"n": 1, "kind": "off_topic"}]
+    models = FakeModels({"subagent": [step(done=True, why_done="seems clear", sources=off), step(done=True)]})
+    lines: list[str] = []
+    result, _ = await Researcher(models, tools, lines.append).run(task())
+    fetched = [a for n, a in tools.calls if n == "fetch"]
+    extracted = [a["snapshot_id"] for n, a in tools.calls if n == "extract_facts"]
+    # results 2 and 3 are read (1 was marked off topic): 2 has the provider's text, 3 is fetched
+    assert extracted[0] == "prov-claude-opus-5.1-pricing"
+    assert fetched == [{"urls": ["https://site.com/opus-5.1-api-price"]}]
+    assert any("stop refused (no facts yet: seems clear)" in line for line in lines)
+    assert result["fact_ids"]  # the second "done" is accepted: the angle now has facts
+    assert "stopped: done" in result["summary"]
+
+
+async def test_done_with_no_facts_stands_when_nothing_is_left_to_read() -> None:
+    tools = ScriptedTools()
+    models = FakeModels({"subagent": [step(done=True)]})
+    gap = task(2, previous_summary="nothing yet")  # round 2: no seed searches, so no results to read
+    result, _ = await Researcher(models, tools).run(gap)
+    assert tools.calls == []
+    assert "nothing found to read (done" in result["summary"]
 
 
 async def test_a_page_that_cannot_be_read_is_noted() -> None:
@@ -160,13 +186,19 @@ async def test_gap_round_keeps_round_one_facts_and_skips_seeds() -> None:
     models = FakeModels(
         {"subagent": [step(searches=["Opus 5.1 price per token"]), step(read=[1]), step(done=True)]}
     )
-    gap = task(2, previous_fact_ids=["old-fact"], previous_summary="1 fact, no official price")
+    gap = task(
+        2,
+        previous_fact_ids=["old-fact"],
+        previous_summary="1 fact, no official price",
+        open_questions=["What is the official price?"],
+    )
     gap["gap"] = "thin"
     result, _ = await Researcher(models, tools).run(gap)
     assert tools.calls[0] == ("search", {"query": "Opus 5.1 price per token", "max_results": 6})
     assert result["fact_ids"][0] == "old-fact"
     assert len(result["fact_ids"]) == 2
     assert "rated 'thin'" in models.prompts[0][1]["gap"]
+    assert "still unanswered: What is the official price?" in models.prompts[0][1]["gap"]
 
 
 def test_view_with_nothing_yet() -> None:
@@ -248,3 +280,27 @@ async def test_each_extraction_knows_the_facts_found_before_it() -> None:
     assert known[1] == ["fact from prov-claude-opus-5.1-pricing"] or known[1] == [
         "fact from snap-claude-opus-5.1-pricing"
     ]
+
+
+class ReserveTools(ScriptedTools):
+    def __init__(self) -> None:
+        super().__init__()
+        self.released = 0
+
+    def release_reserve(self) -> None:
+        self.released += 1
+
+
+async def test_gap_round_releases_the_reserve_and_round_one_does_not() -> None:
+    tools = ReserveTools()
+    models = FakeModels({"subagent": [step(done=True), step(done=True)]})
+    await Stages(models=models, tools=tools).research(task(1))
+    assert tools.released == 0
+    await Stages(models=models, tools=tools).research(task(2, previous_fact_ids=["f"]))
+    assert tools.released == 1
+
+
+async def test_round_one_plans_with_the_share_left_after_the_reserve() -> None:
+    models = FakeModels({"subagent": [step(done=True)] * 3})
+    await Researcher(models, ScriptedTools()).run(task(1))  # quick: 12 pages; 20% kept for the gap round
+    assert "10 pages" in models.prompts[0][1]["budget"]

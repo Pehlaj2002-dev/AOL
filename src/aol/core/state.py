@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from aol.core.regions import country_name
 
 Depth = Literal["quick", "standard", "deep"]
+ReportFormat = Literal["markdown", "text"]  # markdown: headings, lists, links; text: plain prose
 MAX_SUBAGENTS: dict[str, int] = {"quick": 3, "standard": 5, "deep": 8}
 
 
@@ -116,13 +117,17 @@ class JobRequest(BaseModel):
         description="Country the research focuses on, stored as its standard English name, e.g. Pakistan",
     )
     context: dict[str, object] = Field(default_factory=dict)
+    report_format: ReportFormat = Field(
+        default="markdown",
+        description="How the report is written: markdown (headings, lists, links) or text (plain prose)",
+    )
 
     @field_validator("question", mode="before")
     @classmethod
     def _strip_question(cls, value: object) -> object:
         return " ".join(value.split()) if isinstance(value, str) else value
 
-    @field_validator("depth", mode="before")
+    @field_validator("depth", "report_format", mode="before")
     @classmethod
     def _lowercase_depth(cls, value: object) -> object:
         return value.strip().lower() if isinstance(value, str) else value

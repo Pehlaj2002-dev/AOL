@@ -16,6 +16,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from aol.config import get_settings
 from aol.harness.models import ModelClient, Models
 from aol.mcp_server.store import PageStore, open_page_store
+from aol.mcp_server.tools import coverage as coverage_tool
 from aol.mcp_server.tools import extract as extract_tool
 from aol.mcp_server.tools import fetch as fetch_tool
 from aol.mcp_server.tools import search as search_tool
@@ -119,7 +120,24 @@ async def extract_facts(
     return result.model_dump()
 
 
-# TODO(day 4): check_coverage, memory_lookup · optional: render
+COVERAGE_DESCRIPTION = (
+    "Rate one research angle from its saved facts: answered, thin, conflicting or empty, judged against its "
+    "done-when test. Also says which key questions the facts do not answer yet (`open_questions`)."
+)
+
+
+@mcp.tool(description=COVERAGE_DESCRIPTION)
+async def check_coverage(
+    ctx: ToolContext, objective: str, done_when: str, key_questions: list[str], fact_ids: list[str]
+) -> dict[str, Any]:
+    state = _state(ctx)
+    result = await coverage_tool.check_coverage(
+        state.store, state.models, objective, done_when, key_questions, fact_ids, store_note=state.store_note
+    )
+    return result.model_dump()
+
+
+# TODO: memory_lookup · optional: render
 
 
 def main() -> None:

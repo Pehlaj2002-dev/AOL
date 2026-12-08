@@ -18,7 +18,7 @@ context, and a flag says why.
 
 import json
 from datetime import date
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, runtime_checkable
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
@@ -48,6 +48,13 @@ class Tools(Protocol):
     """What a stage needs to call tools: the harness's ToolRegistry, or a fake in tests."""
 
     async def call(self, name: str, args: dict[str, Any]) -> ToolResult: ...
+
+
+@runtime_checkable
+class HoldsReserve(Protocol):
+    """Tools that keep part of the job's budget for the gap round (the ToolRegistry does)."""
+
+    def release_reserve(self) -> None: ...
 
 
 class Slots(BaseModel):

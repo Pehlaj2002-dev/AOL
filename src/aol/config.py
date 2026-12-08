@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     aol_max_output_tokens: int = 2000
     aol_plan_max_output_tokens: int = 5000  # a plan with 8 angles is long
     aol_min_angle_rounds: int = 3  # every angle gets at least this many rounds, whatever its share
+    aol_gap_reserve: float = Field(
+        default=0.2, ge=0, lt=1
+    )  # share of pages and searches kept for the gap round
     aol_parallel_angles: int = 2  # angles researched at once; a local model answers one call at a time
     aol_extract_max_input_tokens: int = 6000  # page text is cut to this before extract_facts
 

@@ -92,11 +92,13 @@ def budget(pages: int = 30) -> Budget:
 
 async def test_tools_and_their_arguments_are_discovered_from_the_real_server() -> None:
     async with connect_registry(budget(), server=real_server) as reg:
-        assert set(reg.tools) == {"search", "fetch", "extract_facts"}
+        assert set(reg.tools) == {"search", "fetch", "extract_facts", "check_coverage"}
         fetch_args = reg.tools["fetch"].input_schema["properties"]
         assert set(fetch_args) == {"urls", "use_cache"}  # the server's ctx is not an argument
         assert reg.tools["search"].input_schema["required"] == ["query"]
         assert sorted(reg.tools["extract_facts"].input_schema["required"]) == ["question", "snapshot_id"]
+        coverage_args = reg.tools["check_coverage"].input_schema["required"]
+        assert sorted(coverage_args) == ["done_when", "fact_ids", "key_questions", "objective"]
 
 
 # ---- check 1: known tool, valid arguments ----
@@ -220,6 +222,21 @@ async def test_fetch_is_capped_to_the_pages_left(tools: FakeTools) -> None:
     assert tools.sent[1] == ("fetch", {"urls": [A, B]})
     assert capped.data["skipped"] == [{"url": C, "reason": "page budget: 2 page(s) left"}]
     assert after.status is ToolStatus.REFUSED  # 0 pages left: the job's budget is used up
+
+
+async def test_reserve_is_refused_until_the_gap_round_releases_it(tools: FakeTools) -> None:
+    held = Budget(rounds=8, pages=3)
+    held.hold_reserve(0.34)  # 1 page kept back
+    async with connect_registry(held, server=tools.server) as reg:
+        await reg.call("search", {"query": "Apex"})
+        first = await reg.call("fetch", {"urls": [A, B, C]})
+        refused = await reg.call("search", {"query": "more"})
+        reg.release_reserve()
+        gap = await reg.call("fetch", {"urls": [C]})
+    assert first.data["skipped"] == [{"url": C, "reason": "page budget: 2 page(s) left"}]
+    assert refused.status is ToolStatus.REFUSED
+    assert gap.status is ToolStatus.OK
+    assert tools.sent[-1] == ("fetch", {"urls": [C]})
 
 
 # ---- check 7: at most 5 calls at once ----

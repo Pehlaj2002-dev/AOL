@@ -10,6 +10,7 @@ import typer
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command, Interrupt
 from rich.console import Console
+from rich.markdown import Markdown
 from rich.table import Table
 
 from aol.config import get_settings
@@ -39,7 +40,7 @@ async def open_tools(depth: Depth) -> AsyncIterator[Tools]:
     url = get_settings().database_url.get_secret_value()
     async with (
         open_usage_log(url) as (usage, _),
-        connect_registry(Budget.for_depth(depth), usage=usage) as tools,
+        connect_registry(Budget.for_job(depth), usage=usage) as tools,
     ):
         yield tools
 
@@ -172,7 +173,9 @@ def show_outcome(values: dict[str, Any]) -> None:
     if values.get("open_gaps"):
         console.print(f"[yellow]still open after the gap round:[/yellow] {', '.join(values['open_gaps'])}")
     if values.get("report"):
-        console.print(f"\n{values['report']}")
+        as_markdown = values.get("request", {}).get("report_format", "markdown") == "markdown"
+        console.print()
+        console.print(Markdown(values["report"]) if as_markdown else values["report"])
 
 
 async def run_job(request: JobRequest, stages: Stages | None = None) -> str:

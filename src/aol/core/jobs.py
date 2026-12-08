@@ -44,7 +44,12 @@ class PostgresJobStore:
 
     async def create(self, request: JobRequest) -> str:
         # The region and time range ride in `context` until the jobs table gets their own columns.
-        context = {**request.context, "region": request.region, "time_range": request.time_range}
+        context = {
+            **request.context,
+            "region": request.region,
+            "time_range": request.time_range,
+            "report_format": request.report_format,
+        }
         async with self._pool.connection() as conn:
             cursor = await conn.execute(
                 "insert into jobs (question, depth, human_in_loop, context) "

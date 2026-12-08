@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 from aol.cli import jobs as cli_jobs
 from aol.cli.main import app
 from aol.core.graph import Graph, build_graph
-from aol.core.job import JobState, JobStatus, ResearchTask, VerifyResult
+from aol.core.job import CoverageRating, JobState, JobStatus, ResearchTask, VerifyResult
 from aol.core.jobs import JobRow
 from aol.core.nodes import Stages
 from aol.core.state import JobRequest
@@ -134,8 +134,9 @@ class ThinStages(Stages):
         self.rounds.append(task["round"])
         return await super().research(task)
 
-    async def rate_coverage(self, state: JobState) -> dict[str, str]:
-        return dict.fromkeys(state.get("angles", {}), "thin")
+    async def rate_coverage(self, state: JobState) -> tuple[dict[str, CoverageRating], list[str]]:
+        thin = CoverageRating(coverage="thin", open_questions=["what is still missing?"])
+        return dict.fromkeys(state.get("angles", {}), thin), []
 
 
 async def test_gap_round_runs_once_never_twice() -> None:
@@ -144,6 +145,7 @@ async def test_gap_round_runs_once_never_twice() -> None:
     await run(graph, start())
     assert sorted(stages.rounds) == [1, 1, 1, 2, 2, 2]
     state = (await graph.aget_state(CONFIG)).values
+    assert state["angles"]["angle_1"]["open_questions"] == ["what is still missing?"]
     assert state["open_gaps"] == ["angle_1", "angle_2", "angle_3"]
     assert state["status"] == "done"
 

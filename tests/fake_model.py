@@ -23,6 +23,7 @@ class FakeModels:
         self.decisions = decisions or {}
         self.prompts: list[tuple[str, dict[str, str], dict[str, str]]] = []
         self.questions: list[dict[str, Question]] = []
+        self.states: list[str] = []
 
     async def complete_json(
         self,
@@ -43,6 +44,7 @@ class FakeModels:
 
     async def decide(self, state: str, questions: dict[str, Question]) -> dict[str, Decision]:
         self.questions.append(questions)
+        self.states.append(state)
         out: dict[str, Decision] = {}
         for qid, question in questions.items():
             first = next(iter(question.options()))

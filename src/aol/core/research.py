@@ -7,7 +7,8 @@
              code runs them through the tool registry; every page read is passed to extract_facts, so
              facts are only ever saved with a quote that code found in the page (rule 3)
     stop     the model says done, the angle's share of the budget is used, or two rounds in a row find
-             nothing new (the loop guard)
+             nothing new (the loop guard). Code refuses "done" (or no actions) while the angle has no facts
+             and unread results and pages are left: it reads the top results instead (`refuse_empty_stop`)
 
 What the model sees (the context builder, `angle_view`): the brief, the queries already run, numbered
 unread results (title, site, guarded snippet), pages read and how many facts each gave, the facts so far,
@@ -34,6 +35,7 @@ from aol.mcp_server.untrusted import guard_for_agent
 
 MAX_ACTIONS = 5  # tool calls per round (PRD: up to 5)
 MAX_SEED_QUERIES = 2  # round 0
+FORCED_READS = 2  # results read when the model wants to stop with no facts yet
 STALL_ROUNDS = 2  # rounds in a row with nothing new -> stop
 SHOWN_RESULTS = 12  # unread results shown to the model
 SHOWN_FACTS = 15
@@ -135,6 +137,21 @@ def angle_view(run: AngleRun) -> str:
     return "\n".join(lines).strip()
 
 
+def refuse_empty_stop(run: AngleRun, step: AgentStep, has_facts: bool) -> AgentStep:
+    """Policy: an angle may not stop with no facts while it can still read something. A stop (done, or
+    nothing chosen) becomes a read of the top shown results the model did not mark off-topic. With nothing
+    left to read, the stop stands: that is a real "nothing found"."""
+    stopping = step.done or not (step.read or step.searches)
+    if not stopping or has_facts or run.budget.remaining()["pages"] <= 0:
+        return step
+    off_topic = {label.n for label in step.sources if label.kind == "off_topic"}
+    shown = run.unread()[-SHOWN_RESULTS:]
+    picks = [h.n for h in shown if h.n not in off_topic][:FORCED_READS]
+    if not picks:
+        return step
+    return step.model_copy(update={"done": False, "read": picks, "searches": []})
+
+
 def extract_question(angle: SubAgentBrief) -> str:
     text = f"{angle.objective} Key questions: " + " ".join(angle.key_questions)
     return text[:QUESTION_CHARS]
@@ -150,7 +167,12 @@ class Researcher:
 
     async def run(self, task: ResearchTask) -> tuple[AngleResult, list[str]]:
         angle = SubAgentBrief.model_validate(task["angle"])
-        budget = Budget.for_depth(task["depth"], angle.budget_share)  # type: ignore[arg-type]
+        # Round 1 shares what the job did not keep for the gap round (AOL_GAP_RESERVE); a gap round gets its
+        # share again, capped by what the job has left.
+        share = angle.budget_share
+        if task["round"] == 1:
+            share *= 1 - get_settings().aol_gap_reserve
+        budget = Budget.for_depth(task["depth"], share)  # type: ignore[arg-type]
         # Rounds are cheap (one short model call); pages and searches are what cost. So every angle gets a
         # few rounds to use its pages, however small its share.
         budget.rounds = max(budget.rounds, get_settings().aol_min_angle_rounds)
@@ -169,6 +191,12 @@ class Researcher:
                 break
             budget.used_rounds += 1
             run.rounds += 1
+            has_facts = bool(run.facts or task.get("previous_fact_ids"))
+            checked = refuse_empty_stop(run, step, has_facts)
+            if checked is not step:
+                why = step.why_done or "no actions"
+                self._say(run, f"stop refused (no facts yet: {why[:60]}); reading {checked.read}")
+                step = checked
             if step.done or not (step.read or step.searches):
                 run.stopped = f"done: {step.why_done}" if step.done else "no more actions"
                 break
@@ -180,6 +208,8 @@ class Researcher:
                 run.stopped = f"nothing new in {STALL_ROUNDS} rounds"
         fact_ids = [*task.get("previous_fact_ids", []), *run.facts]
         pages_read = sum(1 for what in run.read.values() if what.endswith("fact(s)"))
+        if not fact_ids and run.stopped.startswith(("done", "no more actions")):
+            run.stopped = f"nothing found to read ({run.stopped})"
         summary = (
             f"{len(run.facts)} new facts from {pages_read} pages read, "
             f"{len(run.queries)} searches, {run.rounds} rounds; stopped: {run.stopped or 'budget'}"
@@ -196,9 +226,14 @@ class Researcher:
     async def _step(self, run: AngleRun, task: ResearchTask) -> AgentStep | None:
         gap = ""
         if task["round"] > 1:
+            still_open = task.get("open_questions", [])
+            open_line = (
+                " Key questions still unanswered: " + " | ".join(still_open) + "." if still_open else ""
+            )
             gap = (
                 f"\nThis is the one extra round for this angle. Coverage so far was rated "
-                f"'{task['gap']}': {task.get('previous_summary', '')}. Look only for what is missing.\n"
+                f"'{task['gap']}': {task.get('previous_summary', '')}.{open_line} Look only for what is "
+                "missing.\n"
             )
         remaining = run.budget.remaining()
         budget_line = (

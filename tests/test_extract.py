@@ -52,8 +52,8 @@ async def test_facts_with_real_quotes_are_kept_and_saved() -> None:
     facts = result.data["facts"]
     assert [f["event_date"] for f in facts] == ["2026-03", None]
     assert result.data["rejected"] == []
-    assert len(store.facts) == 2
-    saved = store.facts[facts[0]["id"]]
+    assert len(store.saved_facts) == 2
+    saved = store.saved_facts[facts[0]["id"]]
     assert saved.snapshot_id == sid
     assert saved.quote_end > saved.quote_start
 
@@ -65,7 +65,7 @@ async def test_paraphrased_quote_is_rejected_not_saved() -> None:
     assert result.status is ToolStatus.OK
     assert result.data["facts"] == []
     assert result.data["rejected"][0]["reason"] == "quote not found in the page"
-    assert store.facts == {}
+    assert store.saved_facts == {}
 
 
 async def test_quote_with_typographic_differences_still_matches() -> None:
@@ -91,7 +91,7 @@ async def test_running_twice_reuses_the_saved_fact() -> None:
     first = await extract_facts(store, models, sid, "How big is Apex?")
     second = await extract_facts(store, models, sid, "How big is Apex?")
     assert first.data["facts"][0]["id"] == second.data["facts"][0]["id"]
-    assert len(store.facts) == 1
+    assert len(store.saved_facts) == 1
 
 
 async def test_too_many_facts_are_cut() -> None:
@@ -186,7 +186,7 @@ async def test_bad_model_answer_is_an_error_and_saves_nothing() -> None:
     models = FakeModels({"extract_facts": [ModelOutputInvalid("did not match")]})
     result = await extract_facts(store, models, sid, "q?")
     assert result.status is ToolStatus.ERROR
-    assert store.facts == {}
+    assert store.saved_facts == {}
 
 
 # ---- the fact must not say more than its quote ----

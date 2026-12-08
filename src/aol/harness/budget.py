@@ -30,6 +30,8 @@ class Budget:
     used_rounds: int = 0
     used_pages: int = 0
     used_searches: int = 0
+    reserved_pages: int = 0  # held back for the gap round: not spendable until `release_reserve`
+    reserved_searches: int = 0
     seen_urls: set[str] = field(default_factory=set)
     seen_queries: set[str] = field(default_factory=set)
 
@@ -43,11 +45,34 @@ class Budget:
             searches=max(1, round(caps["searches"] * share)),
         )
 
+    @classmethod
+    def for_job(cls, depth: Depth, settings: Settings | None = None) -> "Budget":
+        """A job's budget, with AOL_GAP_RESERVE of its pages and searches held back for the gap round, so
+        round 1 cannot leave the gap round with nothing to search or read."""
+        s = settings or get_settings()
+        budget = cls.for_depth(depth, settings=s)
+        budget.hold_reserve(s.aol_gap_reserve)
+        return budget
+
+    def hold_reserve(self, share: float) -> None:
+        """Hold back `share` of the pages and searches (at least one of each when share > 0)."""
+        if share <= 0:
+            return
+        self.reserved_pages = min(self.pages - 1, max(1, round(self.pages * share)))
+        self.reserved_searches = min(self.searches - 1, max(1, round(self.searches * share)))
+
+    def release_reserve(self) -> bool:
+        """Make the held-back pages and searches spendable. Returns True if there was a reserve."""
+        held = self.reserved_pages + self.reserved_searches > 0
+        self.reserved_pages = self.reserved_searches = 0
+        return held
+
     def remaining(self) -> dict[str, int]:
+        """What can be spent now (the reserve is not, until it is released)."""
         return {
             "rounds": self.rounds - self.used_rounds,
-            "pages": self.pages - self.used_pages,
-            "searches": self.searches - self.used_searches,
+            "pages": self.pages - self.reserved_pages - self.used_pages,
+            "searches": self.searches - self.reserved_searches - self.used_searches,
         }
 
     def exhausted(self) -> bool:
