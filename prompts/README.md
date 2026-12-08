@@ -13,7 +13,7 @@ description: "one line"
 
 Rules:
 - Bump `version` on every change. `agent_steps` logs the prompt name and version for each call.
-- Change a prompt only in a PR that pastes the `make eval` diff.
+- Change a prompt only in a PR that pastes the eval diff (`uv run aol eval --tag <name>`).
 - Placeholders use `{name}`; the harness fills them. Page text always arrives inside `<page>` tags and is
   treated as untrusted data.
 

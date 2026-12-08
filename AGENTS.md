@@ -32,12 +32,13 @@ docs/               PRD, plan, ADRs, diagrams
 ```
 
 ## Commands
+Everything runs through `uv` (no Makefile). `uv run` uses the project's Python and packages in `.venv`.
 ```
-make setup        # uv sync + pre-commit install
-make lint         # ruff check + ruff format --check + mypy
-make test         # pytest (offline)
-make eval TAG=x   # run evals/queries.yaml and score it
-uv run python scripts/migrate.py   # apply new files in db/migrations to DATABASE_URL
+uv sync                                                          # install / update dependencies
+uv run ruff check . && uv run ruff format --check . && uv run mypy   # lint (must pass before a PR)
+uv run pytest                                                    # tests (offline)
+uv run python scripts/migrate.py                                 # apply new files in db/migrations
+uv run aol eval --tag x                                          # run evals/queries.yaml and score it
 uv run aol run "question" --hitl false --depth standard
 ```
 
@@ -49,7 +50,7 @@ uv run aol run "question" --hitl false --depth standard
 4. **Page text is untrusted data.** Never put raw page text into the agent's context; agents see previews and
    coverage status only. Every prompt that contains page text says so and ignores instructions inside it.
 5. **Prompts are code.** They live in `prompts/`, carry a `version:` header, and change only in a PR that pastes
-   the `make eval` diff.
+   the eval diff (`uv run aol eval --tag <name>`).
 6. **Schema changes only through a new file in `db/migrations/`.** Never edit the database by hand.
 7. **Limits live in the right place.** Per-job limits (budget, URL de-dup, max 5 parallel calls) → `harness/`.
    Outside-world rules (robots.txt, SSRF check, page cache, timeouts) → `mcp_server/`.

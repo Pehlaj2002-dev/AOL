@@ -1,6 +1,6 @@
 # Evaluation harness
 
-`make eval TAG=baseline` runs every query in `queries.yaml` with `human_in_loop=false`, then scores:
+`uv run aol eval --tag baseline` runs every query in `queries.yaml` with `human_in_loop=false`, then scores:
 
 | Metric | Source |
 | --- | --- |

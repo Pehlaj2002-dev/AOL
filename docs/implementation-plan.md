@@ -4,7 +4,7 @@
 Dec 16, `render` and LLM-judge tuning move after V1.
 
 ## Week 1: tools, harness, planner
-- [ ] **Tue Dec 8.** Repo setup (`make setup`), Postgres 16+ with pgvector, apply `db/migrations/`. MCP server skeleton over stdio.
+- [ ] **Tue Dec 8.** Repo setup (`uv sync`), Postgres 16+ with pgvector, apply `db/migrations/`. MCP server skeleton over stdio.
 - [ ] **Wed Dec 9.** `search` (provider interface: Tavily + Brave) and `fetch` (httpx + Trafilatura) with robots.txt,
       SSRF check, page cache, fetch statuses. Harness tool registry + MCP client.
 - [ ] **Thu Dec 10.** `extract_facts` with normalised exact-quote check. Model adapter: OpenRouter tiers, JSON schema

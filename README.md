@@ -9,7 +9,7 @@ before it reaches the report.
 ## Quick start
 ```bash
 # 1. Install uv: https://docs.astral.sh/uv/
-make setup
+uv sync                        # install Python 3.12 and all dependencies into .venv
 cp .env.example .env          # fill in the keys; set DATABASE_URL to your Postgres (pgvector required)
 # start Postgres with pgvector: Postgres.app or `docker compose up -d` (see db/README.md)
 uv run python scripts/migrate.py   # apply db/migrations
@@ -22,6 +22,12 @@ uv run aol run "Research Apex Logistics in Lahore for a sales pitch" --hitl true
 → 8. write → 9. verify every sentence → 10. brief check and save.
 
 ![Architecture](docs/architecture.svg)
+
+## Development
+```bash
+uv run ruff check . && uv run ruff format --check . && uv run mypy   # lint
+uv run pytest                                                    # tests (offline)
+```
 
 ## Docs
 - `AGENTS.md` — rules for contributors and coding agents
