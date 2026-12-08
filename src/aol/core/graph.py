@@ -1,10 +1,36 @@
-"""The research graph (LangGraph). Stages follow docs/PRD.md §3.
+"""The research graph (LangGraph). Stages follow docs/PRD.md §3:
 
-TODO(day 4-7): implement nodes and wire them:
-    fill_slots → plan → [hitl_confirm if human_in_loop] → plan_check → research (parallel per subagent)
-    → coverage (+1 gap round) → angle_notes → write → verify (rewrite once) → brief_check → save
-Use the Postgres checkpointer so a crashed job resumes (FR13) and `interrupt()` for HITL (FR4).
+    fill_slots → plan → [hitl_confirm if human_in_loop; "edit" goes back to plan] → plan_check
+    → research x N in parallel (one per angle) → coverage (+ one gap round, never two)
+    → angle_notes → write → verify (+ one rewrite, never two) → brief_check → save
+
+The stage bodies live in nodes.py (`Stages`). The rules that must hold whatever a stage does live here:
+the planner gets one retry (FR3), HITL pauses with no timeout (FR4), at most one gap round (FR8), at most
+one rewrite (FR10), > 20% removed or a failed brief check flags the report (FR11). Each stage also sets the
+job's status (FR2). With a checkpointer, state is saved after every stage, so a crashed job resumes (FR13).
 """
+
+from typing import Any
+
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Send, interrupt
+from pydantic import ValidationError
+
+from aol.core.job import (
+    MAX_PLAN_ATTEMPTS,
+    MAX_REMOVED_SHARE,
+    NEEDS_GAP_ROUND,
+    AngleResult,
+    JobState,
+    JobStatus,
+    ResearchTask,
+    Review,
+)
+from aol.core.jobs import JobStore
+from aol.core.nodes import Stages
+from aol.core.state import JobRequest, Plan
 
 NODES = (
     "fill_slots",
@@ -18,4 +44,186 @@ NODES = (
     "verify",
     "brief_check",
     "save",
+    "fail",
 )
+
+Graph = CompiledStateGraph[JobState, None, JobState, JobState]
+
+
+def check_plan(state: JobState) -> list[str]:
+    """Plan check (PRD §3 step 4): the plan validates and fits the depth. Returns the problems."""
+    request = JobRequest.model_validate(state["request"])
+    try:
+        Plan.model_validate(state.get("plan")).check_depth(request.depth)
+    except ValidationError as exc:
+        return [f"{'.'.join(str(p) for p in e['loc']) or 'plan'}: {e['msg']}" for e in exc.errors()]
+    except ValueError as exc:
+        return [str(exc)]
+    return []
+
+
+def research_tasks(state: JobState, angle_ids: list[str] | None, round_: int) -> list[Send]:
+    """One `Send` per angle: LangGraph runs these research copies in parallel."""
+    plan = Plan.model_validate(state.get("plan"))
+    gaps = state.get("angles", {})
+    return [
+        Send(
+            "research",
+            ResearchTask(
+                job_id=state["job_id"],
+                angle=angle.model_dump(mode="json"),
+                round=round_,
+                gap=gaps[angle.id]["coverage"] if round_ > 1 and angle.id in gaps else "",
+            ),
+        )
+        for angle in plan.subagents
+        if angle_ids is None or angle.id in angle_ids
+    ]
+
+
+def build_graph(
+    stages: Stages | None = None,
+    jobs: JobStore | None = None,
+    checkpointer: BaseCheckpointSaver[Any] | None = None,
+) -> Graph:
+    """The compiled graph. `stages`: placeholders unless given; `jobs`: where statuses go (None: nowhere)."""
+    s = stages or Stages()
+
+    async def mark(state: JobState, status: JobStatus, error: str | None = None) -> None:
+        if jobs is not None:
+            await jobs.set_status(state["job_id"], status, error)
+
+    # ---- stages ----
+
+    async def fill_slots(state: JobState) -> dict[str, Any]:
+        await mark(state, "planning")
+        return {**await s.fill_slots(state), "status": "planning"}
+
+    async def plan(state: JobState) -> dict[str, Any]:
+        await mark(state, "planning")
+        return {**await s.plan(state), "status": "planning"}
+
+    async def hitl_confirm(state: JobState) -> dict[str, Any]:
+        await mark(state, "awaiting_confirmation")
+        # Pauses the job here until `Command(resume=...)`. No timeout: it waits as long as it takes (FR4).
+        answer = interrupt({"plan": state.get("plan"), "plan_version": state.get("plan_version", 1)})
+        review = (
+            Review(action="edit", edits=str(answer.get("edits", "")))
+            if answer.get("action") == "edit"
+            else (Review(action="confirm"))
+        )
+        return {"review": review, "status": "awaiting_confirmation"}
+
+    async def plan_check(state: JobState) -> dict[str, Any]:
+        problems = check_plan(state)
+        if not problems:
+            await mark(state, "researching")
+            return {"plan_errors": [], "plan_attempts": 0, "status": "researching"}
+        failures = state.get("plan_attempts", 0) + 1
+        update: dict[str, Any] = {"plan_errors": problems, "plan_attempts": failures}
+        if failures >= MAX_PLAN_ATTEMPTS:
+            update["error"] = f"the plan failed its check {failures} times: " + "; ".join(problems)
+        return update
+
+    async def research(task: ResearchTask) -> dict[str, Any]:
+        return await s.research(task)
+
+    async def coverage(state: JobState) -> dict[str, Any]:
+        ratings = await s.rate_coverage(state)
+        angles = state.get("angles", {})
+        rated = {i: AngleResult(**{**angles[i], "coverage": r}) for i, r in ratings.items() if i in angles}  # type: ignore[typeddict-item]
+        gaps = [i for i, r in ratings.items() if r in NEEDS_GAP_ROUND]
+        if gaps and not state.get("gap_round_used", False):
+            return {"angles": rated, "gap_round": gaps, "gap_round_used": True, "open_gaps": []}
+        return {"angles": rated, "gap_round": [], "open_gaps": gaps}
+
+    async def angle_notes(state: JobState) -> dict[str, Any]:
+        await mark(state, "writing")
+        return {**await s.angle_notes(state), "status": "writing"}
+
+    async def write(state: JobState) -> dict[str, Any]:
+        await mark(state, "writing")
+        return {**await s.write(state), "status": "writing"}
+
+    async def verify(state: JobState) -> dict[str, Any]:
+        await mark(state, "verifying")
+        result = await s.check_sentences(state)
+        used = state.get("rewrite_used", False)
+        rewrite = result["needs_rewrite"] and not used
+        flags = (
+            []
+            if result["removed_share"] <= MAX_REMOVED_SHARE
+            else [f"{result['removed_share']:.0%} of sentences removed (more than {MAX_REMOVED_SHARE:.0%})"]
+        )
+        return {
+            "verify": result,
+            "rewrite": rewrite,
+            "rewrite_used": used or rewrite,
+            "flags": flags,
+            "status": "verifying",
+        }
+
+    async def brief_check(state: JobState) -> dict[str, Any]:
+        served = await s.brief_served(state)
+        return {"flags": [] if served else ["brief check failed: the report may not serve the goal"]}
+
+    async def save(state: JobState) -> dict[str, Any]:
+        update = await s.save(state)
+        await mark(state, "done")
+        return {**update, "status": "done"}
+
+    async def fail(state: JobState) -> dict[str, Any]:
+        await mark(state, "failed", state.get("error"))
+        return {"status": "failed"}
+
+    # ---- routing ----
+
+    def after_plan(state: JobState) -> str:
+        return "hitl_confirm" if state["request"].get("human_in_loop") else "plan_check"
+
+    def after_hitl(state: JobState) -> str:
+        review = state.get("review")
+        return "plan" if review and review["action"] == "edit" else "plan_check"
+
+    def after_plan_check(state: JobState) -> str | list[Send]:
+        if state.get("error"):
+            return "fail"
+        if state.get("plan_errors"):
+            return "plan"  # one retry, with the problems (FR3)
+        return research_tasks(state, None, round_=1)
+
+    def after_coverage(state: JobState) -> str | list[Send]:
+        gaps = state.get("gap_round", [])
+        return research_tasks(state, gaps, round_=2) if gaps else "angle_notes"
+
+    def after_verify(state: JobState) -> str:
+        return "write" if state.get("rewrite") else "brief_check"
+
+    graph = StateGraph(JobState)
+    graph.add_node("fill_slots", fill_slots)
+    graph.add_node("plan", plan)
+    graph.add_node("hitl_confirm", hitl_confirm)
+    graph.add_node("plan_check", plan_check)
+    graph.add_node("research", research, input_schema=ResearchTask)  # type: ignore[arg-type]
+    graph.add_node("coverage", coverage)
+    graph.add_node("angle_notes", angle_notes)
+    graph.add_node("write", write)
+    graph.add_node("verify", verify)
+    graph.add_node("brief_check", brief_check)
+    graph.add_node("save", save)
+    graph.add_node("fail", fail)
+
+    graph.add_edge(START, "fill_slots")
+    graph.add_edge("fill_slots", "plan")
+    graph.add_conditional_edges("plan", after_plan, ["hitl_confirm", "plan_check"])
+    graph.add_conditional_edges("hitl_confirm", after_hitl, ["plan", "plan_check"])
+    graph.add_conditional_edges("plan_check", after_plan_check, ["fail", "plan", "research"])
+    graph.add_edge("research", "coverage")
+    graph.add_conditional_edges("coverage", after_coverage, ["research", "angle_notes"])
+    graph.add_edge("angle_notes", "write")
+    graph.add_edge("write", "verify")
+    graph.add_conditional_edges("verify", after_verify, ["write", "brief_check"])
+    graph.add_edge("brief_check", "save")
+    graph.add_edge("save", END)
+    graph.add_edge("fail", END)
+    return graph.compile(checkpointer=checkpointer)

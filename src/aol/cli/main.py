@@ -1,5 +1,6 @@
 """`aol` command line."""
 
+import asyncio
 import json
 from typing import Annotated
 
@@ -7,6 +8,7 @@ import typer
 from pydantic import ValidationError
 from rich.console import Console
 
+from aol.cli.jobs import resume_job, run_job, show_status
 from aol.cli.options import DepthChoice
 from aol.cli.tools import tool_app
 from aol.core.state import JobRequest
@@ -101,14 +103,19 @@ def run(
         )
     except ValidationError as exc:
         raise typer.BadParameter(validation_message(exc)) from None
-    console.print(request.model_dump())
-    console.print("[yellow]Graph not implemented yet (see docs/implementation-plan.md).[/yellow]")
+    asyncio.run(run_job(request))
 
 
 @app.command()
-def status(job_id: str) -> None:
-    """Show a job's status and step log."""
-    console.print(f"TODO: status for {job_id}")
+def resume(job_id: Annotated[str, typer.Argument(help="The job id `aol run` printed")]) -> None:
+    """Continue a job paused for your review, or a failed one from its last saved stage."""
+    asyncio.run(resume_job(job_id))
+
+
+@app.command()
+def status(job_id: Annotated[str, typer.Argument(help="The job id `aol run` printed")]) -> None:
+    """Show a job's status and the stage it will continue from."""
+    asyncio.run(show_status(job_id))
 
 
 @app.command(name="eval")

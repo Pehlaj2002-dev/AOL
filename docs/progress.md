@@ -21,6 +21,7 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 - [x] Harness tool registry + MCP client (MCP server tools also save pages)
 - [x] Remove do-not-fetch results from search (S1-07)
 - [x] Usage limits: per job (rounds, pages, searches), searches per day, token caps; no dollar caps (ADR 0008)
+- [x] LangGraph skeleton: all 11 stages as placeholders, parallel research, gap round once, rewrite once, Postgres checkpointer (ADR 0009), `aol run` / `resume` / `status`
 
 ## Thu Dec 10: facts, models, planner
 - [ ] `extract_facts` with exact-quote check (+ injection fence, ADR 0007)
@@ -35,7 +36,7 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 - [ ] 15 eval queries (5 local Pakistani) with ideal angles
 
 ## Mon Dec 14: HITL and sub-agents
-- [ ] HITL pause/resume in the CLI, revise prompt
+- [~] HITL pause/resume in the CLI (done in the skeleton), revise prompt (to do)
 - [ ] Context builder
 - [ ] Sub-agent loop: parallel tool calls, loop guard, fetch only known URLs (ADR 0007)
 

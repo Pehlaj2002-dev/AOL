@@ -2,6 +2,7 @@ import pytest
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
+from aol.cli import main as cli_main
 from aol.cli.main import app
 from aol.core.regions import country_name
 from aol.core.state import JobRequest
@@ -84,6 +85,21 @@ def test_country_name_unknown() -> None:
 # ---- CLI ----
 
 
+captured: list[JobRequest] = []
+
+
+@pytest.fixture(autouse=True)
+def _capture_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests check how the CLI reads its options; they don't run the research graph."""
+    captured.clear()
+
+    async def fake_run_job(request: JobRequest, stages: object = None) -> str:
+        captured.append(request)
+        return "job-1"
+
+    monkeypatch.setattr(cli_main, "run_job", fake_run_job)
+
+
 def _run(*args: str) -> tuple[int, str]:
     result = runner.invoke(app, ["run", *args], env={"COLUMNS": "200"})
     return result.exit_code, result.output
@@ -99,28 +115,24 @@ def test_cli_all_parameters() -> None:
         "--context", '{"team": "sales"}',
     )  # fmt: skip
     assert code == 0, out
-    for expected in [
-        "'human_in_loop': True",
-        "'depth': 'deep'",
-        "'time_range': '2025-12'",
-        "'region': 'Pakistan'",
-        "'context': {'team': 'sales'}",
-    ]:
-        assert expected in out
+    [request] = captured
+    assert (request.human_in_loop, request.depth, request.time_range, request.region, request.context) == (
+        True,
+        "deep",
+        "2025-12",
+        "Pakistan",
+        {"team": "sales"},
+    )
 
 
 @pytest.mark.parametrize(
     ("args", "expected"),
-    [
-        (["--hitl", "TRUE"], "'human_in_loop': True"),
-        (["--hitl", "no"], "'human_in_loop': False"),
-        ([], "'human_in_loop': False"),
-    ],
+    [(["--hitl", "TRUE"], True), (["--hitl", "no"], False), ([], False)],
 )
-def test_cli_hitl(args: list[str], expected: str) -> None:
+def test_cli_hitl(args: list[str], expected: bool) -> None:
     code, out = _run("Research Apex", *args)
     assert code == 0, out
-    assert expected in out
+    assert captured[0].human_in_loop is expected
 
 
 @pytest.mark.parametrize(
