@@ -16,6 +16,7 @@ from aol.config import get_settings
 from aol.core.regions import country_name
 from aol.harness.tracing import Tracer
 from aol.mcp_server.contracts import ToolResult, ToolStatus
+from aol.mcp_server.tools import fetch as fetch_tool
 from aol.mcp_server.tools import search as search_tool
 
 tool_app = typer.Typer(help="Run one research tool by hand and watch what it does.", no_args_is_help=True)
@@ -87,3 +88,47 @@ def search_command(
     if note:
         console.print(f"[yellow]Note:[/yellow] {note}")
     print_hits(result)
+
+
+# ---- fetch ----
+
+_STATUS_COLOUR = {"ok": "green", "needs_render": "yellow", "unsupported_content": "yellow"}
+
+
+async def run_fetch(tracer: Tracer, urls: list[str]) -> ToolResult:
+    """Run the fetch tool with tracing."""
+    inputs: dict[str, object] = {"urls": urls}
+    async with traced_client(tracer) as client:
+        started = tracer.tool_start("fetch", inputs)
+        result = await fetch_tool.fetch(client, urls, get_settings().aol_user_agent)
+        tracer.tool_end("fetch", started, inputs, result)
+    return result
+
+
+def print_pages(result: ToolResult) -> None:
+    for i, page in enumerate(result.data.get("pages", []), 1):
+        status = page["status"]
+        colour = _STATUS_COLOUR.get(status, "red")
+        console.print(f"\n[bold]{i}.[/bold] [{colour}]{status}[/{colour}]  {page['url']}")
+        if page.get("final_url"):
+            console.print(f"   [dim]redirected to[/dim] {page['final_url']}")
+        if page.get("title"):
+            console.print(f"   [dim]title[/dim]  {page['title']}")
+        if page.get("detail"):
+            console.print(f"   [dim]why[/dim]    {page['detail']}")
+        if page.get("preview"):
+            console.print(f"   [dim]preview[/dim] {page['preview']}", soft_wrap=False)
+
+
+@tool_app.command("fetch")
+def fetch_command(
+    urls: Annotated[list[str], typer.Argument(help="1 to 5 page URLs")],
+    verbose: VerboseOption = False,
+) -> None:
+    """Download pages and show their status, reason and a preview of the clean text."""
+    tracer = Tracer(verbose=verbose)
+    result = asyncio.run(run_fetch(tracer, urls))
+    if result.status is not ToolStatus.OK:
+        console.print(f"[red]fetch failed:[/red] {result.error}")
+        raise typer.Exit(1)
+    print_pages(result)

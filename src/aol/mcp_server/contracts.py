@@ -41,6 +41,8 @@ class PagePreview(BaseModel):
     title: str | None = None
     preview: str | None = Field(default=None, description="First ~150 words of clean text")
     links: list[str] = Field(default_factory=list)
+    final_url: str | None = Field(default=None, description="Where the page was read from, if redirected")
+    detail: str | None = Field(default=None, description="Why the page has this status, in plain words")
 
 
 class ExtractedFact(BaseModel):
