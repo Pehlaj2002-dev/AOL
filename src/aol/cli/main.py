@@ -1,33 +1,110 @@
 """`aol` command line."""
 
+import json
+from enum import StrEnum
+from typing import Annotated
+
 import typer
+from pydantic import ValidationError
 from rich.console import Console
 
-from aol.core.state import Depth, JobRequest
+from aol.core.state import JobRequest
 
 app = typer.Typer(help="AOL: agentic deep research with verified citations.", no_args_is_help=True)
 console = Console()
 
+_TRUE = {"true", "yes", "1"}
+_FALSE = {"false", "no", "0"}
+
+# JobRequest field -> how the user wrote it on the command line, for error messages.
+_OPTION_NAMES = {
+    "question": "QUESTION",
+    "human_in_loop": "--hitl",
+    "depth": "--depth",
+    "time_range": "--since",
+    "region": "--region",
+    "context": "--context",
+}
+
+
+class DepthChoice(StrEnum):
+    quick = "quick"
+    standard = "standard"
+    deep = "deep"
+
+
+def parse_bool(value: str, option: str) -> bool:
+    """Parse true/false (also yes/no, 1/0, any case) for options the spec writes as `--opt true|false`."""
+    key = value.strip().lower()
+    if key in _TRUE:
+        return True
+    if key in _FALSE:
+        return False
+    raise typer.BadParameter(f"must be true or false, got {value!r}", param_hint=option)
+
+
+def parse_context(value: str | None) -> dict[str, object]:
+    """Parse --context: a JSON object of facts about the asker or task."""
+    if value is None:
+        return {}
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"must be a JSON object ({exc.msg})", param_hint="--context") from None
+    if not isinstance(parsed, dict):
+        raise typer.BadParameter('must be a JSON object, e.g. \'{"team": "sales"}\'', param_hint="--context")
+    return parsed
+
+
+def validation_message(error: ValidationError) -> str:
+    """One line per invalid parameter, named as the user typed it."""
+    lines = []
+    for item in error.errors():
+        field = str(item["loc"][0]) if item["loc"] else ""
+        message = item["msg"].removeprefix("Value error, ")
+        lines.append(f"{_OPTION_NAMES.get(field, field)}: {message}")
+    return "\n".join(lines)
+
 
 @app.command()
 def run(
-    question: str = typer.Argument(..., help="The research request"),
-    hitl: bool = typer.Option(False, "--hitl/--no-hitl", help="Confirm the plan before research"),
-    depth: str = typer.Option("standard", help="quick | standard | deep"),
-    since: str | None = typer.Option(None, help="Start of time range, e.g. 2025-12"),
-    region: str | None = typer.Option(None, help="Country to focus on, by name (e.g. Pakistan)"),
+    question: Annotated[str, typer.Argument(help="The research request, in your own words")],
+    hitl: Annotated[
+        str,
+        typer.Option(
+            "--hitl", metavar="true|false", help="Pause after planning so you can confirm or edit the plan"
+        ),
+    ] = "false",
+    depth: Annotated[
+        DepthChoice,
+        typer.Option(case_sensitive=False, help="How much research: up to 3 / 5 / 8 sub-agents"),
+    ] = DepthChoice.standard,
+    since: Annotated[
+        str | None,
+        typer.Option(metavar="YYYY[-MM[-DD]]", help="Only research from this date on, e.g. 2025-12"),
+    ] = None,
+    region: Annotated[
+        str | None, typer.Option(help="Country to focus on, by name or code, e.g. Pakistan or PK")
+    ] = None,
+    context: Annotated[
+        str | None,
+        typer.Option(metavar="JSON", help='Facts about you or the task, e.g. \'{"team": "sales"}\''),
+    ] = None,
 ) -> None:
     """Start a research job."""
-    if depth not in ("quick", "standard", "deep"):
-        raise typer.BadParameter("depth must be quick, standard or deep")
-    d: Depth = depth  # type: ignore[assignment]
-    request = JobRequest(
-        question=question,
-        human_in_loop=hitl,
-        depth=d,
-        time_range=since,
-        region=region.strip() if region else None,
-    )
+    try:
+        request = JobRequest.model_validate(
+            {
+                "question": question,
+                "human_in_loop": parse_bool(hitl, "--hitl"),
+                "depth": depth.value,
+                "time_range": since,
+                "region": region,
+                "context": parse_context(context),
+            }
+        )
+    except ValidationError as exc:
+        raise typer.BadParameter(validation_message(exc)) from None
     console.print(request.model_dump())
     console.print("[yellow]Graph not implemented yet (see docs/implementation-plan.md).[/yellow]")
 

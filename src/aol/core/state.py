@@ -1,8 +1,11 @@
 """Plan and job state models. The planner's JSON output must validate against `Plan`."""
 
+from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from aol.core.regions import country_name
 
 Depth = Literal["quick", "standard", "deep"]
 MAX_SUBAGENTS: dict[str, int] = {"quick": 3, "standard": 5, "deep": 8}
@@ -80,14 +83,61 @@ class Plan(BaseModel):
             raise ValueError(f"{len(self.subagents)} subagents exceed the {depth} limit of {limit}")
 
 
+MAX_QUESTION_CHARS = 2000
+_DATE_FORMATS = {4: "%Y", 7: "%Y-%m", 10: "%Y-%m-%d"}
+
+
 class JobRequest(BaseModel):
-    question: str = Field(min_length=3)
+    """One research request. Every entry point (CLI now, API later) builds this, so checks live here."""
+
+    question: str = Field(min_length=3, max_length=MAX_QUESTION_CHARS)
     human_in_loop: bool = False
     depth: Depth = "standard"
-    time_range: str | None = None
+    time_range: str | None = Field(
+        default=None,
+        description="Start of the time range: YYYY, YYYY-MM or YYYY-MM-DD, not in the future",
+    )
     region: str | None = Field(
         default=None,
-        min_length=2,
-        description="Name of the country the research focuses on, e.g. Pakistan",
+        description="Country the research focuses on, stored as its standard English name, e.g. Pakistan",
     )
     context: dict[str, object] = Field(default_factory=dict)
+
+    @field_validator("question", mode="before")
+    @classmethod
+    def _strip_question(cls, value: object) -> object:
+        return " ".join(value.split()) if isinstance(value, str) else value
+
+    @field_validator("depth", mode="before")
+    @classmethod
+    def _lowercase_depth(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
+
+    @field_validator("time_range")
+    @classmethod
+    def _check_time_range(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        fmt = _DATE_FORMATS.get(len(value))
+        try:
+            if fmt is None:
+                raise ValueError
+            start = datetime.strptime(value, fmt).date()
+        except ValueError:
+            raise ValueError(
+                f"{value!r} is not a date; use YYYY, YYYY-MM or YYYY-MM-DD, e.g. 2025-12"
+            ) from None
+        if start > date.today():
+            raise ValueError(f"{value} is in the future")
+        return value
+
+    @field_validator("region")
+    @classmethod
+    def _normalise_region(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        name = country_name(value)
+        if name is None:
+            raise ValueError(f"{value.strip()!r} is not a known country; use a country name, e.g. Pakistan")
+        return name

@@ -20,6 +20,7 @@ dependencies = [
   "rich",
   "structlog",
   "pyyaml",
+  "pycountry>=26.2.16",
 ]
 
 [project.optional-dependencies]
