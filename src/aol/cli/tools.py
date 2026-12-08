@@ -65,6 +65,8 @@ def print_hits(result: ToolResult) -> None:
     for i, hit in enumerate(hits, 1):
         text = hit.get("page_text")
         size = f"{len(text.split()):,} words" if text else "-"
+        if hit.get("injection_flags"):
+            size += "\n[red]⚠ injection[/red]"
         table.add_row(str(i), hit.get("title", ""), hit.get("url", ""), hit.get("published") or "", size)
     console.print(table)
 
@@ -119,6 +121,11 @@ def print_pages(result: ToolResult) -> None:
             console.print(f"   [dim]title[/dim]  {page['title']}")
         if page.get("detail"):
             console.print(f"   [dim]why[/dim]    {page['detail']}")
+        if page.get("injection_flags"):
+            flags = ", ".join(page["injection_flags"])
+            console.print(
+                f"   [red]⚠ looks like a prompt injection[/red] ({flags}); those sentences were removed"
+            )
         if page.get("preview"):
             console.print(f"   [dim]preview[/dim] {page['preview']}", soft_wrap=False)
 

@@ -40,6 +40,10 @@ class SearchHit(BaseModel):
             "and for extract_facts."
         ),
     )
+    injection_flags: list[str] = Field(
+        default_factory=list,
+        description="Prompt-injection patterns found in this page's text (ADR 0007); empty if none",
+    )
 
 
 class PagePreview(BaseModel):
@@ -51,6 +55,10 @@ class PagePreview(BaseModel):
     links: list[str] = Field(default_factory=list)
     final_url: str | None = Field(default=None, description="Where the page was read from, if redirected")
     detail: str | None = Field(default=None, description="Why the page has this status, in plain words")
+    injection_flags: list[str] = Field(
+        default_factory=list,
+        description="Prompt-injection patterns found in this page's text (ADR 0007); empty if none",
+    )
 
 
 class ExtractedFact(BaseModel):

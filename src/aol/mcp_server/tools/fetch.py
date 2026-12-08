@@ -16,10 +16,12 @@ import trafilatura
 
 from aol.mcp_server.contracts import PagePreview, ToolResult, ToolStatus
 from aol.mcp_server.guards import RobotsRules, address_problem, blocked_domain, load_robots, origin_of
+from aol.mcp_server.untrusted import guard_for_agent, injection_signals
 
 MAX_URLS = 5
 MIN_TEXT_CHARS = 300  # less than this usually means the page is built by JavaScript
 PREVIEW_WORDS = 150
+MAX_TITLE_CHARS = 300
 MAX_REDIRECTS = 5
 
 
@@ -104,17 +106,23 @@ async def fetch_one(client: httpx.AsyncClient, url: str, user_agent: str, robots
         return _page(url, ToolStatus.NEEDS_RENDER, detail, final_url)
 
     metadata = trafilatura.extract_metadata(resp.text)
-    title = getattr(metadata, "title", None) if metadata else None
+    raw_title = getattr(metadata, "title", None) if metadata else None
+    # Only the title and preview reach an agent: both are guarded. The full text is only flagged,
+    # because quotes are checked word for word against it (ADR 0007).
+    title, title_flags = guard_for_agent(raw_title, MAX_TITLE_CHARS) if raw_title else (None, [])
     words = text.split()
+    preview, _ = guard_for_agent(" ".join(words[:PREVIEW_WORDS]))
+    flags = sorted(set(title_flags) | set(injection_signals(text)))
     # TODO(piece 4): save the snapshot to Postgres (pages + page_snapshots), return its id,
     # and serve from the 7-day cache before fetching.
     return PagePreview(
         url=url,
         status=ToolStatus.OK,
         title=title,
-        preview=" ".join(words[:PREVIEW_WORDS]),
+        preview=preview,
         final_url=final_url,
         detail=f"{len(words)} words of clean text",
+        injection_flags=flags,
     )
 
 

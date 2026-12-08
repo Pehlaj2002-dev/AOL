@@ -9,8 +9,11 @@ from aol.config import get_settings
 from aol.core.regions import country_name
 from aol.mcp_server.contracts import SearchHit, ToolResult, ToolStatus
 from aol.mcp_server.guards import blocked_domain
+from aol.mcp_server.untrusted import guard_for_agent, injection_signals
 
 MAX_RESULTS_LIMIT = 20  # Tavily's own maximum per search
+MAX_TITLE_CHARS = 300
+MAX_SNIPPET_CHARS = 600
 
 
 class SearchProvider(Protocol):
@@ -157,6 +160,16 @@ def drop_forbidden_page_text(hits: list[SearchHit]) -> tuple[list[SearchHit], st
     return cleaned, f"Page text discarded for do-not-fetch sites: {', '.join(dropped)}."
 
 
+def guard_hit(hit: SearchHit) -> SearchHit:
+    """Guard the agent-facing title and snippet, and flag injection patterns anywhere in the hit
+    (ADR 0007). page_text is not changed: quotes are checked word for word against it."""
+    title, title_flags = guard_for_agent(hit.title, MAX_TITLE_CHARS)
+    snippet, snippet_flags = guard_for_agent(hit.snippet, MAX_SNIPPET_CHARS)
+    text_flags = injection_signals(hit.page_text) if hit.page_text else []
+    flags = sorted(set(title_flags) | set(snippet_flags) | set(text_flags))
+    return hit.model_copy(update={"title": title, "snippet": snippet, "injection_flags": flags})
+
+
 async def search(
     provider: SearchProvider,
     query: str,
@@ -190,6 +203,7 @@ async def search(
     except httpx.HTTPError as exc:
         return ToolResult(status=ToolStatus.ERROR, error=f"{provider.name}: {exc}")
     hits, dropped = drop_forbidden_page_text(hits)
+    hits = [guard_hit(h) for h in hits]
     data: dict[str, object] = {"provider": provider.name, "query_sent": sent_query}
     notes = [n for n in (note, dropped) if n]
     if notes:
