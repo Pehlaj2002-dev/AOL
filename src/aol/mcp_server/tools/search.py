@@ -6,6 +6,7 @@ from typing import Protocol
 import httpx
 
 from aol.config import get_settings
+from aol.core.regions import country_name
 from aol.mcp_server.contracts import SearchHit, ToolResult, ToolStatus
 
 
@@ -52,9 +53,9 @@ class TavilyProvider:
             body["time_range"] = time_range
         if domains:
             body["include_domains"] = domains
-        if country:
-            # Country name, e.g. "Pakistan". TODO(day 2): check Tavily's accepted country names.
-            body["country"] = country.lower()
+        # `country` is deliberately NOT sent as Tavily's `country` field. search() adds the country to the
+        # query instead (see with_country). Test on 2026-12-08, 4 Pakistani queries: the field returned 0 or 1
+        # hits on 2 of them and dropped the target company on another; the query form never failed.
         resp = await self._client.post(
             "https://api.tavily.com/search",
             json=body,
@@ -126,6 +127,17 @@ def make_provider(client: httpx.AsyncClient) -> SearchProvider:
     return TavilyProvider(settings.tavily_api_key.get_secret_value(), client)
 
 
+def with_country(query: str, country: str) -> tuple[str, str]:
+    """Add the country to the query unless the query already names it. Returns (query to send, note).
+
+    The note is returned with the results so callers and the trace can see exactly what was searched.
+    """
+    if country.lower() in query.lower():
+        return query, f"Query already mentions {country}; sent unchanged."
+    sent = f"{query} {country}"
+    return sent, f"Added '{country}' to the query for the region filter: {sent!r}."
+
+
 async def search(
     provider: SearchProvider,
     query: str,
@@ -134,15 +146,32 @@ async def search(
     domains: list[str] | None = None,
     country: str | None = None,
 ) -> ToolResult:
+    """Run one search. `country` may be a name or code ("Pakistan", "PK").
+
+    The region is applied by adding the country name to the query (see `with_country`); the result's
+    `data` says what was sent (`query_sent`) and, when a country was given, why (`note`).
+    """
     if not query.strip():
         return ToolResult(status=ToolStatus.INVALID_INPUT, error="empty query")
+    if country is not None:
+        standard = country_name(country)
+        if standard is None:
+            return ToolResult(status=ToolStatus.INVALID_INPUT, error=f"unknown country: {country!r}")
+        country = standard
+    sent_query, note = (query, None) if country is None else with_country(query, country)
     started = time.perf_counter()
     try:
-        hits = await provider.search(query, max_results=max_results, time_range=time_range, domains=domains)
+        hits = await provider.search(
+            sent_query, max_results=max_results, time_range=time_range, domains=domains, country=country
+        )
     except httpx.HTTPError as exc:
         return ToolResult(status=ToolStatus.ERROR, error=f"{provider.name}: {exc}")
+    data: dict[str, object] = {"provider": provider.name, "query_sent": sent_query}
+    if note:
+        data["note"] = note
+    data["hits"] = [h.model_dump() for h in hits]
     return ToolResult(
         status=ToolStatus.OK,
-        data={"provider": provider.name, "hits": [h.model_dump() for h in hits]},
+        data=data,
         latency_ms=int((time.perf_counter() - started) * 1000),
     )

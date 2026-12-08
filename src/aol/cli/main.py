@@ -8,9 +8,11 @@ import typer
 from pydantic import ValidationError
 from rich.console import Console
 
+from aol.cli.tools import tool_app
 from aol.core.state import JobRequest
 
 app = typer.Typer(help="AOL: agentic deep research with verified citations.", no_args_is_help=True)
+app.add_typer(tool_app, name="tool")
 console = Console()
 
 _TRUE = {"true", "yes", "1"}
