@@ -33,6 +33,10 @@ class ResearchTask(TypedDict):
     angle: dict[str, Any]  # a SubAgentBrief, as JSON
     round: int
     gap: str  # for round 2: what was missing; empty in round 1
+    depth: NotRequired[str]  # the job's depth: the angle gets its budget_share of it
+    goal: NotRequired[str]  # the report's goal, for context
+    previous_fact_ids: NotRequired[list[str]]  # round 2: kept, so the gap round adds to round 1
+    previous_summary: NotRequired[str]
 
 
 class Review(TypedDict):

@@ -255,6 +255,16 @@ async def test_two_timeouts_give_an_error(tools: FakeTools, monkeypatch: pytest.
     assert "tried 2 times" in str(result.error)
 
 
+async def test_extract_still_runs_when_the_page_budget_is_used_up(tools: FakeTools) -> None:
+    async with connect_registry(budget(pages=1), server=tools.server) as reg:
+        await reg.call("search", {"query": "Apex"})
+        await reg.call("fetch", {"urls": [A]})
+        extracted = await reg.call("extract_facts", {"snapshot_id": "s1", "question": "q"})
+        refused = await reg.call("search", {"query": "more"})
+    assert extracted.status is ToolStatus.OK  # reads the page just fetched; no web request
+    assert refused.status is ToolStatus.REFUSED
+
+
 async def test_extract_timeout_is_not_retried(tools: FakeTools, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(registry_mod, "TIMEOUTS_S", {"extract_facts": 0.2})
     tools.slow_first_n = 1

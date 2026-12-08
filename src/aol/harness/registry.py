@@ -46,6 +46,7 @@ TIMEOUTS_S: dict[str, float] = {"search": 30.0, "fetch": 60.0, "extract_facts": 
 DEFAULT_TIMEOUT_S = 60.0
 RETRIES = 1  # extra attempts after a timeout or a broken connection
 NO_RETRY = {"extract_facts"}  # a timed-out model call would only time out again; the stage moves on
+BUDGETED = {"search", "fetch"}  # tools that reach the web; extract_facts only reads pages already saved
 
 
 @dataclass(frozen=True)
@@ -116,7 +117,7 @@ class ToolRegistry:
         if problem:
             self.tracer.check("arguments", problem)
             return ToolResult(status=ToolStatus.INVALID_INPUT, error=problem)
-        if self.budget.exhausted():
+        if name in BUDGETED and self.budget.exhausted():
             reason = f"job budget used up (left: {self.budget.remaining()})"
             self.tracer.check("budget", reason)
             return _refused(reason)

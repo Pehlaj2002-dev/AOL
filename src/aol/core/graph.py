@@ -75,7 +75,7 @@ def needs_review(state: JobState) -> bool:
 def research_tasks(state: JobState, angle_ids: list[str] | None, round_: int) -> list[Send]:
     """One `Send` per angle: LangGraph runs these research copies in parallel."""
     plan = Plan.model_validate(state.get("plan"))
-    gaps = state.get("angles", {})
+    done = state.get("angles", {})
     return [
         Send(
             "research",
@@ -83,7 +83,11 @@ def research_tasks(state: JobState, angle_ids: list[str] | None, round_: int) ->
                 job_id=state["job_id"],
                 angle=angle.model_dump(mode="json"),
                 round=round_,
-                gap=gaps[angle.id]["coverage"] if round_ > 1 and angle.id in gaps else "",
+                gap=done[angle.id]["coverage"] if round_ > 1 and angle.id in done else "",
+                depth=str(state["request"].get("depth", "standard")),
+                goal=plan.brief.goal,
+                previous_fact_ids=list(done[angle.id]["fact_ids"]) if round_ > 1 and angle.id in done else [],
+                previous_summary=done[angle.id]["summary"] if round_ > 1 and angle.id in done else "",
             ),
         )
         for angle in plan.subagents

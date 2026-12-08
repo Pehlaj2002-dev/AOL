@@ -104,15 +104,17 @@ async def fetch(ctx: ToolContext, urls: list[str], use_cache: bool = True) -> di
 EXTRACT_DESCRIPTION = (
     "Read one saved page (snapshot_id from fetch or search) and return facts that help answer the question. "
     "Every fact carries an exact quote that was checked against the saved text; facts whose quote is not "
-    "in the page are dropped and listed under `rejected`."
+    "in the page are dropped and listed under `rejected`. `known`: facts already found; repeats are skipped."
 )
 
 
 @mcp.tool(description=EXTRACT_DESCRIPTION)
-async def extract_facts(ctx: ToolContext, snapshot_id: str, question: str) -> dict[str, Any]:
+async def extract_facts(
+    ctx: ToolContext, snapshot_id: str, question: str, known: list[str] | None = None
+) -> dict[str, Any]:
     state = _state(ctx)
     result = await extract_tool.extract_facts(
-        state.store, state.models, snapshot_id, question, store_note=state.store_note
+        state.store, state.models, snapshot_id, question, store_note=state.store_note, known=known
     )
     return result.model_dump()
 

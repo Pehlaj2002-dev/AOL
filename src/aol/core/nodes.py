@@ -6,11 +6,14 @@ stage replaces the method body on its day (docs/implementation-plan.md). Tests s
 the routing.
 """
 
+import asyncio
 from datetime import date
 from typing import Any
 
+from aol.config import get_settings
 from aol.core.job import AngleResult, JobState, ResearchTask, VerifyResult
 from aol.core.planner import make_plan
+from aol.core.research import Progress, Researcher
 from aol.core.slots import Tools, check_subject, merge_questions, planner_context, read_slots, search_matches
 from aol.core.state import MAX_SUBAGENTS, JobRequest, Plan
 from aol.harness.models import ModelError, Models
@@ -54,10 +57,16 @@ class Stages:
 
     models: Models | None = None
     tools: Tools | None = None
+    progress: Progress | None = None
+    _angle_slots: asyncio.Semaphore | None = None
 
-    def __init__(self, models: Models | None = None, tools: Tools | None = None) -> None:
+    def __init__(
+        self, models: Models | None = None, tools: Tools | None = None, progress: Progress | None = None
+    ) -> None:
         self.models = models
         self.tools = tools
+        self.progress = progress
+        self._angle_slots = asyncio.Semaphore(get_settings().aol_parallel_angles)
 
     async def fill_slots(self, state: JobState) -> dict[str, Any]:
         """core/slots.py: one quick search for entity matches, then Qwen fills subject, goal and scope.
@@ -110,7 +119,11 @@ class Stages:
         return {"plan": made, "plan_version": version, "review": None}
 
     async def research(self, task: ResearchTask) -> dict[str, Any]:
-        """Day 5-6: one sub-agent works its angle (think -> up to 5 tool calls -> observe, per round)."""
+        """One sub-agent works its angle (core/research.py). Placeholder without models and tools."""
+        if self.models is not None and self.tools is not None and self._angle_slots is not None:
+            async with self._angle_slots:  # a few angles at a time: the local model answers one call at once
+                result, flags = await Researcher(self.models, self.tools, self.progress).run(task)
+            return {"angles": {result["angle_id"]: result}, "flags": flags}
         angle_id = task["angle"]["id"]
         result = AngleResult(
             angle_id=angle_id, round=task["round"], coverage="pending", fact_ids=[], summary=PLACEHOLDER
