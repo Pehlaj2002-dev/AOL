@@ -19,10 +19,14 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 - [x] Open PR for `feat/research-tools`
 - [x] Piece 4: save pages to Postgres, 7-day page cache
 - [x] Harness tool registry + MCP client (MCP server tools also save pages)
+- [x] Remove do-not-fetch results from search (S1-07)
+- [x] Usage limits: per job (rounds, pages, searches), searches per day, token caps; no dollar caps (ADR 0008)
 
 ## Thu Dec 10: facts, models, planner
 - [ ] `extract_facts` with exact-quote check (+ injection fence, ADR 0007)
-- [ ] Model adapter: OpenRouter tiers, JSON schema check, retry, fallback (needs OpenRouter key)
+- [ ] Model adapter: Jev + Qwen, both local in Ollama; JSON schema check, retry, fallback
+- [x] Install Ollama + one 7–8B model on the MacBook (Ollama 0.40.21, qwen3:8b)
+- [x] Local Jev: autotrust-jev:9b-nvfp4 in Ollama, tested Noul / Choice / Score
 - [ ] Planner prompt + plan schema check
 
 ## Fri Dec 11: memory, coverage, budget
