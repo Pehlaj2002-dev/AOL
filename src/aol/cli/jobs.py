@@ -10,6 +10,7 @@ import typer
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command, Interrupt
 from rich.console import Console
+from rich.markdown import Markdown
 from rich.table import Table
 
 from aol.config import get_settings
@@ -39,9 +40,17 @@ async def open_tools(depth: Depth) -> AsyncIterator[Tools]:
     url = get_settings().database_url.get_secret_value()
     async with (
         open_usage_log(url) as (usage, _),
-        connect_registry(Budget.for_depth(depth), usage=usage) as tools,
+        connect_registry(Budget.for_job(depth), usage=usage) as tools,
     ):
         yield tools
+
+
+NOTHING = {"", "no", "n", "none", "nothing", "-"}
+
+
+def say(line: str) -> None:
+    """Progress from inside a stage (e.g. each research round), printed as it happens."""
+    console.print(f"    [dim]·[/dim] {line}", highlight=False)
 
 
 def describe(node: str, update: dict[str, Any] | None) -> str:
@@ -61,7 +70,7 @@ def describe(node: str, update: dict[str, Any] | None) -> str:
         return "failed: " + "; ".join(u["plan_errors"]) if u.get("plan_errors") else "ok"
     if node == "research":
         angle = next(iter(u.get("angles", {}).values()), None)
-        return f"{angle['angle_id']} (round {angle['round']})" if angle else ""
+        return f"{angle['angle_id']} (round {angle['round']}): {angle['summary']}" if angle else ""
     if node == "coverage":
         ratings = ", ".join(f"{a['angle_id']}: {a['coverage']}" for a in u.get("angles", {}).values())
         return ratings + (f"  → gap round for {', '.join(u['gap_round'])}" if u.get("gap_round") else "")
@@ -114,7 +123,8 @@ def ask_review(pause: Interrupt) -> dict[str, str] | None:
     if answers:
         console.print("\n[yellow]Your answers change the plan; it will be revised and shown again.[/yellow]")
         more = typer.prompt("Anything else to change? (Enter for no)", default="", show_default=False)
-        return {"action": "edit", "edits": "\n".join([*answers, *([more] if more.strip() else [])])}
+        extra = [] if more.strip().lower() in NOTHING else [more.strip()]
+        return {"action": "edit", "edits": "\n".join([*answers, *extra])}
     choice = typer.prompt("confirm / edit / later", default="confirm").strip().lower()
     if choice.startswith("c"):
         return {"action": "confirm"}
@@ -163,7 +173,9 @@ def show_outcome(values: dict[str, Any]) -> None:
     if values.get("open_gaps"):
         console.print(f"[yellow]still open after the gap round:[/yellow] {', '.join(values['open_gaps'])}")
     if values.get("report"):
-        console.print(f"\n{values['report']}")
+        as_markdown = values.get("request", {}).get("report_format", "markdown") == "markdown"
+        console.print()
+        console.print(Markdown(values["report"]) if as_markdown else values["report"])
 
 
 async def run_job(request: JobRequest, stages: Stages | None = None) -> str:
@@ -175,7 +187,7 @@ async def run_job(request: JobRequest, stages: Stages | None = None) -> str:
         ModelClient(tracer=Tracer(verbose=True)) as models,  # prints one line per model call
         open_tools(request.depth) as tools,
     ):
-        stages = stages or Stages(models=models, tools=tools)
+        stages = stages or Stages(models=models, tools=tools, progress=say)
         for note in (jobs_note, saver_note):
             if note:
                 console.print(f"[yellow]Note:[/yellow] {note}")
@@ -201,7 +213,8 @@ async def resume_job(job_id: str) -> None:
         row = await jobs.get(job_id) if jobs else None
         depth: Depth = row.depth if row else "standard"  # type: ignore[assignment]
         async with open_tools(depth) as tools:
-            await _resume(build_graph(Stages(models=models, tools=tools), jobs, saver), job_id, jobs)
+            stages = Stages(models=models, tools=tools, progress=say)
+            await _resume(build_graph(stages, jobs, saver), job_id, jobs)
 
 
 async def _resume(graph: Graph, job_id: str, jobs: JobStore | None) -> None:

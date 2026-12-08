@@ -64,6 +64,17 @@ class NewFact(BaseModel):
     event_date: str | None = None
 
 
+class StoredFact(BaseModel):
+    """A saved fact with where it came from, as the coverage check and the writer read it."""
+
+    id: str
+    statement: str
+    quote: str
+    event_date: str | None = None
+    url: str
+    injection_flags: list[str] = Field(default_factory=list)
+
+
 class PageStore(Protocol):
     async def save(self, snapshot: NewSnapshot) -> str:
         """Save one snapshot (creating its domain and page rows if new). Returns the snapshot id."""
@@ -75,6 +86,10 @@ class PageStore(Protocol):
 
     async def snapshot(self, snapshot_id: str) -> StoredSnapshot | None:
         """One saved snapshot by id, or None if there is no such snapshot."""
+        ...
+
+    async def facts(self, fact_ids: list[str]) -> list[StoredFact]:
+        """Saved facts by id, in the order asked; unknown ids are left out."""
         ...
 
     async def save_facts(self, facts: list[NewFact]) -> list[str]:
@@ -148,6 +163,16 @@ select id from found union all select id from added
 """
 
 
+_FACTS_SQL = """
+select f.id::text as id, f.statement, f.quote, f.event_date, coalesce(s.final_url, pg.url) as url,
+       s.injection_flags
+from facts f
+join page_snapshots s on s.id = f.snapshot_id
+join pages pg on pg.id = s.page_id
+where f.id = any(%(ids)s::uuid[])
+"""
+
+
 def is_uuid(value: str) -> bool:
     try:
         uuid.UUID(value)
@@ -207,6 +232,20 @@ class PostgresPageStore:
         except psycopg.Error as exc:
             raise StoreError(f"could not read snapshot {snapshot_id}: {type(exc).__name__}") from exc
         return StoredSnapshot.model_validate(row) if row else None
+
+    async def facts(self, fact_ids: list[str]) -> list[StoredFact]:
+        ids = [i for i in fact_ids if is_uuid(i)]
+        if not ids:
+            return []
+        try:
+            async with self._pool.connection() as conn:
+                cur = conn.cursor(row_factory=dict_row)
+                await cur.execute(_FACTS_SQL, {"ids": ids})
+                rows = await cur.fetchall()
+        except psycopg.Error as exc:
+            raise StoreError(f"could not read facts: {type(exc).__name__}") from exc
+        by_id = {row["id"]: StoredFact.model_validate(row) for row in rows}
+        return [by_id[i] for i in ids if i in by_id]
 
     async def save_facts(self, facts: list[NewFact]) -> list[str]:
         ids: list[str] = []

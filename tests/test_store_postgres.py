@@ -113,6 +113,9 @@ async def test_snapshot_by_id_and_facts_saved_once() -> None:
             again = await store.save_facts([fact.model_copy(update={"statement": "reworded"})])
             assert len(set(first)) == 2
             assert again == first[:1]  # same snapshot and span: the saved fact is reused
+            read = await store.facts([first[1], "not-a-uuid", str(uuid.uuid4()), first[0]])
+            assert [f.id for f in read] == [first[1], first[0]]  # the order asked; unknown ids left out
+            assert (read[1].statement, read[1].url) == ("120 staff", url)
     finally:
         with psycopg.connect(DB, autocommit=True) as conn:
             conn.execute("delete from pages where url like %s", (f"https://{host}/%",))

@@ -21,6 +21,17 @@ def test_defaults() -> None:
     r = _request()
     assert (r.human_in_loop, r.depth, r.time_range, r.region) == (False, "standard", None, None)
     assert r.context == {}
+    assert r.report_format == "markdown"
+
+
+@pytest.mark.parametrize(("value", "expected"), [("TEXT", "text"), (" Markdown ", "markdown")])
+def test_report_format_is_case_insensitive(value: str, expected: str) -> None:
+    assert _request(report_format=value).report_format == expected
+
+
+def test_bad_report_format() -> None:
+    with pytest.raises(ValidationError):
+        _request(report_format="pdf")
 
 
 def test_question_whitespace_is_collapsed() -> None:
@@ -113,9 +124,11 @@ def test_cli_all_parameters() -> None:
         "--since", "2025-12",
         "--region", "pk",
         "--context", '{"team": "sales"}',
+        "--format", "Text",
     )  # fmt: skip
     assert code == 0, out
     [request] = captured
+    assert request.report_format == "text"
     assert (request.human_in_loop, request.depth, request.time_range, request.region, request.context) == (
         True,
         "deep",
@@ -146,6 +159,7 @@ def test_cli_hitl(args: list[str], expected: bool) -> None:
         (["Research Apex", "--region", "Narnia"], "not a known country"),
         (["Research Apex", "--context", "[1]"], "JSON object"),
         (["Research Apex", "--context", "{bad"], "JSON object"),
+        (["Research Apex", "--format", "pdf"], "pdf"),
     ],
 )
 def test_cli_rejects_bad_values_cleanly(args: list[str], message: str) -> None:

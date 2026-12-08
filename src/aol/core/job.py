@@ -4,13 +4,14 @@ Values are plain JSON-like data (dicts, lists, strings) so the Postgres checkpoi
 every stage; the Pydantic models in state.py check them where they are made (e.g. `Plan` in plan_check).
 """
 
-from typing import Annotated, Any, Literal, NotRequired, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict, get_args
 
 # jobs.status in the database (FR2)
 JobStatus = Literal[
     "planning", "awaiting_confirmation", "researching", "writing", "verifying", "done", "failed"
 ]
 Coverage = Literal["pending", "answered", "thin", "conflicting", "empty"]
+COVERAGE_VALUES: frozenset[str] = frozenset(get_args(Coverage)) - {"pending"}
 NEEDS_GAP_ROUND: frozenset[str] = frozenset({"thin", "conflicting", "empty"})
 MAX_PLAN_ATTEMPTS = 2  # the planner's first try, plus one retry with the errors (FR3)
 MAX_REMOVED_SHARE = 0.2  # more removed sentences than this flags the report (FR11)
@@ -24,6 +25,14 @@ class AngleResult(TypedDict):
     coverage: Coverage
     fact_ids: list[str]
     summary: str
+    open_questions: NotRequired[list[str]]  # key questions the facts do not answer yet (coverage check)
+
+
+class CoverageRating(TypedDict):
+    """The coverage check's answer for one angle."""
+
+    coverage: Coverage
+    open_questions: list[str]
 
 
 class ResearchTask(TypedDict):
@@ -33,6 +42,11 @@ class ResearchTask(TypedDict):
     angle: dict[str, Any]  # a SubAgentBrief, as JSON
     round: int
     gap: str  # for round 2: what was missing; empty in round 1
+    depth: NotRequired[str]  # the job's depth: the angle gets its budget_share of it
+    goal: NotRequired[str]  # the report's goal, for context
+    previous_fact_ids: NotRequired[list[str]]  # round 2: kept, so the gap round adds to round 1
+    previous_summary: NotRequired[str]
+    open_questions: NotRequired[list[str]]  # round 2: the key questions still unanswered
 
 
 class Review(TypedDict):

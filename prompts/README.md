@@ -24,8 +24,8 @@ Rules:
 | planner_revise.md | 3. HITL edits, and the retry after a failed plan check | strong |
 | subagent.md | 5. Research loop | agent |
 | extract_facts.md | 5. Fact extraction (MCP tool) | cheap |
-| coverage.md | 6. Coverage check | cheap |
 | writer.md | 8. Write | strong |
 | judge.md | 9. Verify (LLM judge) | cheap |
 | brief_check.md | 10. Brief check | cheap |
+| (none: questions in `mcp_server/tools/coverage.py`) | 6. Coverage check (Jev Choice + one yes/no per key question) | decision |
 | decide_fallback.md | Any Jev question it is unsure about (harness/models.py) | cheap |

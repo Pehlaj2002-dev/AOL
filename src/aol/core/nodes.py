@@ -6,14 +6,26 @@ stage replaces the method body on its day (docs/implementation-plan.md). Tests s
 the routing.
 """
 
+import asyncio
 from datetime import date
 from typing import Any
 
-from aol.core.job import AngleResult, JobState, ResearchTask, VerifyResult
+from aol.config import get_settings
+from aol.core.job import COVERAGE_VALUES, AngleResult, CoverageRating, JobState, ResearchTask, VerifyResult
 from aol.core.planner import make_plan
-from aol.core.slots import Tools, check_subject, merge_questions, planner_context, read_slots, search_matches
+from aol.core.research import Progress, Researcher
+from aol.core.slots import (
+    HoldsReserve,
+    Tools,
+    check_subject,
+    merge_questions,
+    planner_context,
+    read_slots,
+    search_matches,
+)
 from aol.core.state import MAX_SUBAGENTS, JobRequest, Plan
 from aol.harness.models import ModelError, Models
+from aol.mcp_server.contracts import ToolStatus
 
 PLACEHOLDER = "(placeholder)"
 PLACEHOLDER_ANGLES = 3  # never more than the depth allows
@@ -54,10 +66,16 @@ class Stages:
 
     models: Models | None = None
     tools: Tools | None = None
+    progress: Progress | None = None
+    _angle_slots: asyncio.Semaphore | None = None
 
-    def __init__(self, models: Models | None = None, tools: Tools | None = None) -> None:
+    def __init__(
+        self, models: Models | None = None, tools: Tools | None = None, progress: Progress | None = None
+    ) -> None:
         self.models = models
         self.tools = tools
+        self.progress = progress
+        self._angle_slots = asyncio.Semaphore(get_settings().aol_parallel_angles)
 
     async def fill_slots(self, state: JobState) -> dict[str, Any]:
         """core/slots.py: one quick search for entity matches, then Qwen fills subject, goal and scope.
@@ -110,16 +128,65 @@ class Stages:
         return {"plan": made, "plan_version": version, "review": None}
 
     async def research(self, task: ResearchTask) -> dict[str, Any]:
-        """Day 5-6: one sub-agent works its angle (think -> up to 5 tool calls -> observe, per round)."""
+        """One sub-agent works its angle (core/research.py). Placeholder without models and tools."""
+        if self.models is not None and self.tools is not None and self._angle_slots is not None:
+            if task["round"] > 1 and isinstance(self.tools, HoldsReserve):
+                self.tools.release_reserve()  # the gap round may spend what round 1 had to leave
+            async with self._angle_slots:  # a few angles at a time: the local model answers one call at once
+                result, flags = await Researcher(self.models, self.tools, self.progress).run(task)
+            return {"angles": {result["angle_id"]: result}, "flags": flags}
         angle_id = task["angle"]["id"]
         result = AngleResult(
             angle_id=angle_id, round=task["round"], coverage="pending", fact_ids=[], summary=PLACEHOLDER
         )
         return {"angles": {angle_id: result}}
 
-    async def rate_coverage(self, state: JobState) -> dict[str, str]:
-        """Day 6: Jev (Choice) rates each angle against its done-when test. Returns angle id -> rating."""
-        return dict.fromkeys(state.get("angles", {}), "answered")
+    async def rate_coverage(self, state: JobState) -> tuple[dict[str, CoverageRating], list[str]]:
+        """The `check_coverage` tool rates each angle from its saved facts (Jev, against the done-when test)
+        and lists the key questions still open. Returns angle id -> rating, and flags. An angle the check
+        fails on keeps its rating ("pending") and gets a flag: a broken check never forces a gap round.
+        Placeholder without models and tools: every angle is answered."""
+        angles = state.get("angles", {})
+        if self.models is None or self.tools is None:
+            return {i: CoverageRating(coverage="answered", open_questions=[]) for i in angles}, []
+        briefs = {sa.id: sa for sa in Plan.model_validate(state.get("plan")).subagents}
+        tools = self.tools
+
+        async def rate(angle_id: str) -> tuple[str, CoverageRating | None, str | None]:
+            brief = briefs.get(angle_id)
+            if brief is None:
+                return angle_id, None, f"coverage: {angle_id} is not in the plan"
+            result = await tools.call(
+                "check_coverage",
+                {
+                    "objective": brief.objective,
+                    "done_when": brief.done_when,
+                    "key_questions": brief.key_questions,
+                    "fact_ids": angles[angle_id]["fact_ids"],
+                },
+            )
+            if result.status is not ToolStatus.OK:
+                return angle_id, None, f"coverage: {angle_id}: {result.error or result.status.value}"
+            if not result.data or result.data.get("coverage") not in COVERAGE_VALUES:
+                return angle_id, None, f"coverage: {angle_id}: no rating in the tool's answer"
+            rating = CoverageRating(
+                coverage=result.data["coverage"], open_questions=list(result.data["open_questions"])
+            )
+            return angle_id, rating, None
+
+        ratings: dict[str, CoverageRating] = {}
+        flags: list[str] = []
+        for angle_id, rating, flag in await asyncio.gather(*(rate(i) for i in angles)):
+            if rating is not None:
+                ratings[angle_id] = rating
+                if self.progress is not None:
+                    still = (
+                        f"; open: {'; '.join(rating['open_questions'])}" if rating["open_questions"] else ""
+                    )
+                    self.progress(f"{angle_id}: coverage {rating['coverage']}{still}")
+            if flag:
+                flags.append(flag)
+        return ratings, flags
 
     async def angle_notes(self, state: JobState) -> dict[str, Any]:
         """Day 6: per angle, takeaway, cited facts, inferences, gaps."""

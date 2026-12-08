@@ -42,10 +42,19 @@ from aol.harness.usage import UsageLog, over_limit
 from aol.mcp_server.contracts import ToolResult, ToolStatus
 
 # per attempt; extract_facts waits on the local model, which may first have to load (Ollama swaps models)
-TIMEOUTS_S: dict[str, float] = {"search": 30.0, "fetch": 60.0, "extract_facts": 400.0}
+TIMEOUTS_S: dict[str, float] = {
+    "search": 30.0,
+    "fetch": 60.0,
+    "extract_facts": 400.0,
+    "check_coverage": 300.0,
+}
 DEFAULT_TIMEOUT_S = 60.0
 RETRIES = 1  # extra attempts after a timeout or a broken connection
-NO_RETRY = {"extract_facts"}  # a timed-out model call would only time out again; the stage moves on
+NO_RETRY = {
+    "extract_facts",
+    "check_coverage",
+}  # a timed-out model call would only time out again; the stage moves on
+BUDGETED = {"search", "fetch"}  # tools that reach the web; extract_facts only reads pages already saved
 
 
 @dataclass(frozen=True)
@@ -101,6 +110,11 @@ class ToolRegistry:
         """URLs the user gave (in the question or context): agents may fetch them."""
         self.known_urls.update(url_key(u) for u in urls)
 
+    def release_reserve(self) -> None:
+        """The gap round starts: the pages and searches held back for it become spendable."""
+        if self.budget.release_reserve():
+            self.tracer.check("budget", f"gap round: reserve released (left: {self.budget.remaining()})")
+
     async def call(self, name: str, args: dict[str, Any]) -> ToolResult:
         """Run one tool call through all checks. Never raises: problems come back as a ToolResult."""
         started = self.tracer.tool_start(name, args)
@@ -116,7 +130,7 @@ class ToolRegistry:
         if problem:
             self.tracer.check("arguments", problem)
             return ToolResult(status=ToolStatus.INVALID_INPUT, error=problem)
-        if self.budget.exhausted():
+        if name in BUDGETED and self.budget.exhausted():
             reason = f"job budget used up (left: {self.budget.remaining()})"
             self.tracer.check("budget", reason)
             return _refused(reason)
@@ -148,7 +162,7 @@ class ToolRegistry:
     def _check_search(self, query: str) -> ToolResult | None:
         """Check 3. Takes one search from the allowance at once, so parallel calls cannot overrun it."""
         if self.budget.remaining()["searches"] <= 0:
-            reason = f"search allowance used up ({self.budget.searches} per job)"
+            reason = f"search allowance used up ({self.budget.searches} per job, some kept for the gap round)"
             self.tracer.check("search budget", reason)
             return _refused(reason)
         if self.budget.is_repeat_query(query):

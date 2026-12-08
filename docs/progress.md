@@ -32,14 +32,14 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 - [x] Planner prompt + plan schema check (Qwen; code repairs shares, every finding needs an angle, plan checked before HITL review)
 
 ## Fri Dec 11: memory, coverage, budget
-- [ ] `memory_lookup` and `check_coverage`
+- [~] `memory_lookup` and `check_coverage` (check_coverage done; memory_lookup next)
 - [ ] Budget guard and trace logger
 - [ ] 15 eval queries (5 local Pakistani) with ideal angles
 
 ## Mon Dec 14: HITL and sub-agents
 - [x] HITL pause/resume in the CLI, revise prompt (also used for plan-check retries)
-- [ ] Context builder
-- [ ] Sub-agent loop: parallel tool calls, loop guard, fetch only known URLs (ADR 0007)
+- [x] Context builder
+- [x] Sub-agent loop: parallel tool calls, loop guard, fetch only known URLs (ADR 0007)
 
 ## Tue Dec 15: first report (gate)
 - [ ] Coverage check + one gap round, angle notes
