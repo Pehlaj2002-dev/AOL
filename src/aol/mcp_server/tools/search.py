@@ -8,6 +8,9 @@ import httpx
 from aol.config import get_settings
 from aol.core.regions import country_name
 from aol.mcp_server.contracts import SearchHit, ToolResult, ToolStatus
+from aol.mcp_server.guards import blocked_domain
+
+MAX_RESULTS_LIMIT = 20  # Tavily's own maximum per search
 
 
 class SearchProvider(Protocol):
@@ -25,13 +28,17 @@ class SearchProvider(Protocol):
 
 
 class TavilyProvider:
-    """Tavily search. The synthesized `answer` is always off; snippets are never quotes."""
+    """Tavily search. The synthesized `answer` is always off; snippets are never quotes.
+
+    With `page_text=True`, Tavily also returns each result's full page text (plain text) in `page_text`.
+    """
 
     name = "tavily"
 
-    def __init__(self, api_key: str, client: httpx.AsyncClient) -> None:
+    def __init__(self, api_key: str, client: httpx.AsyncClient, *, page_text: bool = True) -> None:
         self._key = api_key
         self._client = client
+        self._page_text = page_text
 
     async def search(
         self,
@@ -47,7 +54,7 @@ class TavilyProvider:
             "search_depth": "basic",
             "max_results": max_results,
             "include_answer": False,
-            "include_raw_content": False,
+            "include_raw_content": "text" if self._page_text else False,
         }
         if time_range:
             body["time_range"] = time_range
@@ -70,6 +77,7 @@ class TavilyProvider:
                 snippet=r.get("content", ""),
                 score=r.get("score"),
                 published=r.get("published_date"),
+                page_text=r.get("raw_content") or None,
             )
             for r in resp.json().get("results", [])
         ]
@@ -124,7 +132,9 @@ def make_provider(client: httpx.AsyncClient) -> SearchProvider:
     settings = get_settings()
     if settings.aol_search_provider == "brave":
         return BraveProvider(settings.brave_api_key.get_secret_value(), client)
-    return TavilyProvider(settings.tavily_api_key.get_secret_value(), client)
+    return TavilyProvider(
+        settings.tavily_api_key.get_secret_value(), client, page_text=settings.aol_search_page_text
+    )
 
 
 def with_country(query: str, country: str) -> tuple[str, str]:
@@ -136,6 +146,15 @@ def with_country(query: str, country: str) -> tuple[str, str]:
         return query, f"Query already mentions {country}; sent unchanged."
     sent = f"{query} {country}"
     return sent, f"Added '{country}' to the query for the region filter: {sent!r}."
+
+
+def drop_forbidden_page_text(hits: list[SearchHit]) -> tuple[list[SearchHit], str | None]:
+    """Remove provider page text for sites on the do-not-fetch list, so search can't get around it."""
+    dropped = sorted({d for h in hits if h.page_text and (d := blocked_domain(h.url))})
+    if not dropped:
+        return hits, None
+    cleaned = [h.model_copy(update={"page_text": None}) if blocked_domain(h.url) else h for h in hits]
+    return cleaned, f"Page text discarded for do-not-fetch sites: {', '.join(dropped)}."
 
 
 async def search(
@@ -153,6 +172,10 @@ async def search(
     """
     if not query.strip():
         return ToolResult(status=ToolStatus.INVALID_INPUT, error="empty query")
+    if not 1 <= max_results <= MAX_RESULTS_LIMIT:
+        return ToolResult(
+            status=ToolStatus.INVALID_INPUT, error=f"max_results must be 1 to {MAX_RESULTS_LIMIT}"
+        )
     if country is not None:
         standard = country_name(country)
         if standard is None:
@@ -166,9 +189,11 @@ async def search(
         )
     except httpx.HTTPError as exc:
         return ToolResult(status=ToolStatus.ERROR, error=f"{provider.name}: {exc}")
+    hits, dropped = drop_forbidden_page_text(hits)
     data: dict[str, object] = {"provider": provider.name, "query_sent": sent_query}
-    if note:
-        data["note"] = note
+    notes = [n for n in (note, dropped) if n]
+    if notes:
+        data["note"] = " ".join(notes)
     data["hits"] = [h.model_dump() for h in hits]
     return ToolResult(
         status=ToolStatus.OK,

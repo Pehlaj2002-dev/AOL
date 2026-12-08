@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     aol_model_fallback: str = ""
 
     aol_search_provider: Literal["tavily", "brave"] = "tavily"
+    aol_search_page_text: bool = True  # ask the provider for each result's full page text (ADR 0006)
     tavily_api_key: SecretStr = SecretStr("")
     brave_api_key: SecretStr = SecretStr("")
 

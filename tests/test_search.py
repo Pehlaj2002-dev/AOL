@@ -105,3 +105,63 @@ async def test_hits_are_parsed() -> None:
     hits = result.data["hits"]
     assert hits[0]["url"] == "https://www.apexlogistics.pk"
     assert hits[0]["snippet"] == "Serving simply"
+
+
+def _tavily_results(*results: dict[str, object]) -> httpx.Response:
+    return httpx.Response(200, json={"results": list(results)})
+
+
+@respx.mock
+async def test_page_text_is_requested_and_parsed() -> None:
+    route = respx.post(TAVILY).mock(
+        return_value=_tavily_results(
+            {"title": "A", "url": "https://example.com/a", "content": "s", "raw_content": "Full page text."},
+            {"title": "B", "url": "https://example.com/b", "content": "s", "raw_content": None},
+        )
+    )
+    async with httpx.AsyncClient() as client:
+        result = await search(TavilyProvider("test-key", client), "Apex")
+    assert _sent_body(route)["include_raw_content"] == "text"
+    hits = result.data["hits"]
+    assert hits[0]["page_text"] == "Full page text."
+    assert hits[1]["page_text"] is None
+
+
+@respx.mock
+async def test_page_text_off_asks_for_none() -> None:
+    route = respx.post(TAVILY).mock(return_value=_tavily_results())
+    async with httpx.AsyncClient() as client:
+        await search(TavilyProvider("test-key", client, page_text=False), "Apex")
+    assert _sent_body(route)["include_raw_content"] is False
+
+
+@respx.mock
+async def test_page_text_from_do_not_fetch_sites_is_dropped() -> None:
+    respx.post(TAVILY).mock(
+        return_value=_tavily_results(
+            {
+                "title": "L",
+                "url": "https://pk.linkedin.com/company/x",
+                "content": "s",
+                "raw_content": "Profile",
+            },
+            {"title": "A", "url": "https://example.com/a", "content": "s", "raw_content": "Kept"},
+        )
+    )
+    async with httpx.AsyncClient() as client:
+        result = await search(TavilyProvider("test-key", client), "Apex")
+    hits = result.data["hits"]
+    assert hits[0]["page_text"] is None
+    assert hits[0]["url"] == "https://pk.linkedin.com/company/x"  # the hit itself stays
+    assert hits[1]["page_text"] == "Kept"
+    assert "linkedin.com" in result.data["note"]
+
+
+@pytest.mark.parametrize("max_results", [0, 21, -1])
+@respx.mock
+async def test_max_results_out_of_range_is_invalid_and_sends_nothing(max_results: int) -> None:
+    route = respx.post(TAVILY)
+    async with httpx.AsyncClient() as client:
+        result = await search(TavilyProvider("test-key", client), "Apex", max_results=max_results)
+    assert result.status is ToolStatus.INVALID_INPUT
+    assert not route.called

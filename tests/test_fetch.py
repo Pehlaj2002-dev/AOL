@@ -310,3 +310,15 @@ def test_tool_fetch_command_shows_status_and_reason() -> None:
     assert "ok  https://a.example.com/news" in result.output
     assert "blocked  https://www.linkedin.com/company/apex" in result.output
     assert "do-not-fetch" in result.output
+
+
+@pytest.mark.parametrize(
+    ("url", "domain"),
+    [
+        ("https://leadiq.com/c/apex/employee-directory", "leadiq.com"),
+        ("https://www.zoominfo.com/c/apex/123", "zoominfo.com"),
+        ("https://rocketreach.co/apex-profile", "rocketreach.co"),
+    ],
+)
+def test_people_data_sites_are_on_the_do_not_fetch_list(url: str, domain: str) -> None:
+    assert guards.blocked_domain(url) == domain

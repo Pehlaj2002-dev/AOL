@@ -15,9 +15,10 @@ import httpx
 
 ALLOWED_SCHEMES = {"http", "https"}
 
-# Sites AOL never fetches (AGENTS.md rule 8: sites that forbid scraping or need a login).
-# A host matches if it is the domain or any subdomain of it (pk.linkedin.com matches linkedin.com).
-DO_NOT_FETCH: frozenset[str] = frozenset({"linkedin.com"})
+# Sites AOL never fetches or reads page text from (AGENTS.md rule 8): sites that forbid scraping or need a
+# login (linkedin.com), and people-data brokers that list private individuals (leadiq.com, zoominfo.com,
+# rocketreach.co). A host matches if it is the domain or any subdomain of it (pk.linkedin.com matches).
+DO_NOT_FETCH: frozenset[str] = frozenset({"linkedin.com", "leadiq.com", "zoominfo.com", "rocketreach.co"})
 
 ROBOTS_TIMEOUT_S = 5
 MAX_ROBOTS_REDIRECTS = 5

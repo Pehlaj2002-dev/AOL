@@ -32,6 +32,14 @@ class SearchHit(BaseModel):
     snippet: str = Field(description="Use only to decide what to fetch. Never quote it.")
     score: float | None = None
     published: str | None = None
+    page_text: str | None = Field(
+        default=None,
+        description=(
+            "Full page text from the search provider (ADR 0006). UNTRUSTED: never put it in an agent's "
+            "context (AGENTS.md rule 4). Kept for storage as a provider_extract snapshot "
+            "and for extract_facts."
+        ),
+    )
 
 
 class PagePreview(BaseModel):

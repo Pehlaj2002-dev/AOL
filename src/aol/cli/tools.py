@@ -61,8 +61,11 @@ def print_hits(result: ToolResult) -> None:
     table.add_column("Title")
     table.add_column("URL", overflow="fold")
     table.add_column("Published")
+    table.add_column("Page text", justify="right")
     for i, hit in enumerate(hits, 1):
-        table.add_row(str(i), hit.get("title", ""), hit.get("url", ""), hit.get("published") or "")
+        text = hit.get("page_text")
+        size = f"{len(text.split()):,} words" if text else "-"
+        table.add_row(str(i), hit.get("title", ""), hit.get("url", ""), hit.get("published") or "", size)
     console.print(table)
 
 
