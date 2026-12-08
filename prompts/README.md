@@ -28,3 +28,4 @@ Rules:
 | writer.md | 8. Write | strong |
 | judge.md | 9. Verify (LLM judge) | cheap |
 | brief_check.md | 10. Brief check | cheap |
+| decide_fallback.md | Any Jev question it is unsure about (harness/models.py) | cheap |

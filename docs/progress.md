@@ -24,8 +24,8 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 - [x] LangGraph skeleton: all 11 stages as placeholders, parallel research, gap round once, rewrite once, Postgres checkpointer (ADR 0009), `aol run` / `resume` / `status`
 
 ## Thu Dec 10: facts, models, planner
-- [ ] `extract_facts` with exact-quote check (+ injection fence, ADR 0007)
-- [ ] Model adapter: Jev + Qwen, both local in Ollama; JSON schema check, retry, fallback
+- [x] `extract_facts` with exact-quote check (+ injection fence, ADR 0007)
+- [x] Model adapter: Jev + Qwen, both local in Ollama; JSON schema check, retry, fallback (harness/models.py)
 - [x] Install Ollama + one 7–8B model on the MacBook (Ollama 0.40.21, qwen3:8b)
 - [x] Local Jev: autotrust-jev:9b-nvfp4 in Ollama, tested Noul / Choice / Score
 - [ ] Planner prompt + plan schema check

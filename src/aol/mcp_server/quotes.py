@@ -18,8 +18,10 @@ _WS = re.compile(r"\s+")
 
 
 def normalize(text: str) -> str:
-    """NFKC, straight quotes and dashes, collapsed whitespace, case kept."""
+    """NFKC, straight quotes and dashes, invisible format characters removed, collapsed whitespace,
+    case kept. Invisible characters go because the model never sees them (models.fence strips them)."""
     text = unicodedata.normalize("NFKC", text).translate(_QUOTE_MAP)
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
     return _WS.sub(" ", text).strip()
 
 

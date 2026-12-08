@@ -41,9 +41,11 @@ from aol.harness.tracing import Tracer
 from aol.harness.usage import UsageLog, over_limit
 from aol.mcp_server.contracts import ToolResult, ToolStatus
 
-TIMEOUTS_S: dict[str, float] = {"search": 30.0, "fetch": 60.0}  # per attempt
+# per attempt; extract_facts waits on the local model, which may first have to load (Ollama swaps models)
+TIMEOUTS_S: dict[str, float] = {"search": 30.0, "fetch": 60.0, "extract_facts": 400.0}
 DEFAULT_TIMEOUT_S = 60.0
 RETRIES = 1  # extra attempts after a timeout or a broken connection
+NO_RETRY = {"extract_facts"}  # a timed-out model call would only time out again; the stage moves on
 
 
 @dataclass(frozen=True)
@@ -237,7 +239,8 @@ class ToolRegistry:
         """Call the server with a time limit; retry once on a timeout or broken connection."""
         timeout = TIMEOUTS_S.get(name, DEFAULT_TIMEOUT_S)
         last_problem = ""
-        for attempt in range(RETRIES + 1):
+        attempts = 1 if name in NO_RETRY else RETRIES + 1
+        for attempt in range(attempts):
             if attempt:
                 self.tracer.check("retry", f"attempt {attempt + 1} after: {last_problem}")
             try:
@@ -255,9 +258,7 @@ class ToolRegistry:
                 return ToolResult.model_validate(answer.structured_content or {})
             except ValidationError:
                 return ToolResult(status=ToolStatus.ERROR, error=f"{name} returned an unexpected shape")
-        return ToolResult(
-            status=ToolStatus.ERROR, error=f"{name}: {last_problem} (tried {RETRIES + 1} times)"
-        )
+        return ToolResult(status=ToolStatus.ERROR, error=f"{name}: {last_problem} (tried {attempts} times)")
 
 
 def stdio_server() -> StdioServerParameters:

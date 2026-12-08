@@ -30,7 +30,7 @@ _STARTED = "aol_trace_started"
 class TraceEvent:
     """One traced step. `detail` holds the full inputs / request / summary for that step."""
 
-    kind: str  # "tool" or "http"
+    kind: str  # "tool", "model", "check" or "http"
     name: str  # tool name, or "GET https://…"
     status: str  # tool status ("ok", "error", …) or HTTP status code
     ms: int
@@ -104,6 +104,32 @@ class Tracer:
         self._print(f"[yellow]  ✋ {name}[/]  {escape(message)}")
         self.events.append(
             TraceEvent(kind="check", name=name, status="refused", ms=0, detail={"why": message})
+        )
+
+    # ---- model level ----
+
+    def model_call(
+        self,
+        name: str,
+        model: str,
+        status: str,
+        tokens_in: int,
+        tokens_out: int,
+        ms: int,
+        detail: dict[str, Any],
+    ) -> None:
+        """Show a finished model call (harness/models.py) and record it."""
+        colour = "green" if status in ("ok", "retried") else "red"
+        tokens = f"{tokens_in:,}→{tokens_out:,} tokens"
+        self._print(f"[bold {colour}]◀ model {name}[/]  {model}  {status}  {tokens}  {ms / 1000:.1f} s")
+        self.events.append(
+            TraceEvent(
+                kind="model",
+                name=name,
+                status=status,
+                ms=ms,
+                detail={"model": model, "tokens_in": tokens_in, "tokens_out": tokens_out, **detail},
+            )
         )
 
     # ---- http level ----

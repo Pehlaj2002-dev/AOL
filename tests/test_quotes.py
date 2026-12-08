@@ -22,3 +22,9 @@ def test_changed_number_is_rejected() -> None:
 
 def test_too_short_quote_is_rejected() -> None:
     assert find_quote("Apex", PAGE) is None
+
+
+def test_invisible_characters_are_ignored() -> None:
+    # the model never sees zero-width characters (models.fence strips them), so its quote has none
+    page = "Apex Robotics\u200b raised $40 million in its Series B round."
+    assert find_quote("Apex Robotics raised $40 million", page) is not None

@@ -18,11 +18,13 @@ from aol.config import get_settings
 from aol.core.regions import country_name
 from aol.core.state import Depth
 from aol.harness.budget import Budget, depth_caps
+from aol.harness.models import ModelClient
 from aol.harness.registry import connect_registry
 from aol.harness.tracing import Tracer
 from aol.harness.usage import open_usage_log
 from aol.mcp_server.contracts import ToolResult, ToolStatus
 from aol.mcp_server.store import open_page_store
+from aol.mcp_server.tools import extract as extract_tool
 from aol.mcp_server.tools import fetch as fetch_tool
 from aol.mcp_server.tools import search as search_tool
 
@@ -173,6 +175,57 @@ def fetch_command(
     if note:
         console.print(f"[yellow]Note:[/yellow] {note}")
     print_pages(result)
+
+
+# ---- extract ----
+
+
+async def run_extract(tracer: Tracer, snapshot_id: str, question: str) -> ToolResult:
+    """Run extract_facts with tracing: one model call (shown as ◀ model) and the quote check."""
+    inputs: dict[str, object] = {"snapshot_id": snapshot_id, "question": question}
+    database_url = get_settings().database_url.get_secret_value()
+    async with open_page_store(database_url) as (store, store_note), ModelClient(tracer=tracer) as models:
+        started = tracer.tool_start("extract_facts", inputs)
+        result = await extract_tool.extract_facts(store, models, snapshot_id, question, store_note=store_note)
+        tracer.tool_end("extract_facts", started, inputs, result)
+    return result
+
+
+def print_facts(result: ToolResult) -> None:
+    data = result.data
+    console.print(f"\n[bold]{data.get('url', '')}[/bold]  [dim]snapshot {data.get('snapshot_id')}[/dim]")
+    if data.get("injection_flags"):
+        console.print(
+            f"[red]⚠ page looks like it holds instructions:[/red] {', '.join(data['injection_flags'])}"
+        )
+    if data.get("cut"):
+        console.print(
+            "[yellow]Page was longer than the model's input limit; only the start was read.[/yellow]"
+        )
+    facts = data.get("facts", [])
+    if not facts:
+        console.print("[yellow]No facts kept.[/yellow]")
+    for i, fact in enumerate(facts, 1):
+        date = f"  [dim]{fact['event_date']}[/dim]" if fact.get("event_date") else ""
+        console.print(f"\n[green]{i}.[/green] {fact['fact']}{date}")
+        console.print(f'   [dim]"{fact["quote"]}"[/dim]')
+    for item in data.get("rejected", []):
+        console.print(f'[red]✗ rejected[/red] ({item["reason"]}): [dim]"{item["quote"]}"[/dim]')
+
+
+@tool_app.command("extract")
+def extract_command(
+    snapshot_id: Annotated[str, typer.Argument(help="A saved snapshot id (shown by `aol tool fetch`)")],
+    question: Annotated[str, typer.Argument(help="The research question the facts should help answer")],
+    verbose: VerboseOption = False,
+) -> None:
+    """Pull quote-checked facts from one saved page with the local text model, and save them."""
+    tracer = Tracer(verbose=verbose)
+    result = asyncio.run(run_extract(tracer, snapshot_id, question))
+    if result.status is not ToolStatus.OK:
+        console.print(f"[red]extract failed ({result.status.value}):[/red] {result.error}")
+        raise typer.Exit(1)
+    print_facts(result)
 
 
 # ---- through the registry and the MCP server ----

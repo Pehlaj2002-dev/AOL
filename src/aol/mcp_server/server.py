@@ -2,11 +2,11 @@
 
 The server owns the outside-world rules (robots.txt, SSRF, do-not-fetch list, page cache, timeouts).
 Per-job rules (budget, de-dup, known URLs, parallel limit) live in the harness: harness/registry.py.
-The page store is opened once when the server starts and shared by every tool call.
+The page store and the model client are opened once when the server starts and shared by every tool call.
 """
 
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,7 +14,9 @@ import httpx
 from mcp.server.mcpserver import Context, MCPServer
 
 from aol.config import get_settings
+from aol.harness.models import ModelClient, Models
 from aol.mcp_server.store import PageStore, open_page_store
+from aol.mcp_server.tools import extract as extract_tool
 from aol.mcp_server.tools import fetch as fetch_tool
 from aol.mcp_server.tools import search as search_tool
 
@@ -25,12 +27,17 @@ class ServerState:
 
     store: PageStore | None
     store_note: str | None  # why pages are not saved, when store is None
+    models: Models
 
 
 @asynccontextmanager
 async def lifespan(server: MCPServer[ServerState]) -> AsyncIterator[ServerState]:
-    async with open_page_store(get_settings().database_url.get_secret_value()) as (store, note):
-        yield ServerState(store=store, store_note=note)
+    async with AsyncExitStack() as stack:
+        store, note = await stack.enter_async_context(
+            open_page_store(get_settings().database_url.get_secret_value())
+        )
+        models = await stack.enter_async_context(ModelClient())
+        yield ServerState(store=store, store_note=note, models=models)
 
 
 # WARNING: the server's stderr is the caller's terminal over stdio, so routine INFO lines stay out of it.
@@ -94,7 +101,23 @@ async def fetch(ctx: ToolContext, urls: list[str], use_cache: bool = True) -> di
     return result.model_dump()
 
 
-# TODO(day 3): extract_facts · TODO(day 4): check_coverage, memory_lookup · optional: render
+EXTRACT_DESCRIPTION = (
+    "Read one saved page (snapshot_id from fetch or search) and return facts that help answer the question. "
+    "Every fact carries an exact quote that was checked against the saved text; facts whose quote is not "
+    "in the page are dropped and listed under `rejected`."
+)
+
+
+@mcp.tool(description=EXTRACT_DESCRIPTION)
+async def extract_facts(ctx: ToolContext, snapshot_id: str, question: str) -> dict[str, Any]:
+    state = _state(ctx)
+    result = await extract_tool.extract_facts(
+        state.store, state.models, snapshot_id, question, store_note=state.store_note
+    )
+    return result.model_dump()
+
+
+# TODO(day 4): check_coverage, memory_lookup · optional: render
 
 
 def main() -> None:

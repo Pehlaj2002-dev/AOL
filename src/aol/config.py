@@ -10,11 +10,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    openrouter_api_key: SecretStr = SecretStr("")
-    aol_model_cheap: str = ""
-    aol_model_agent: str = ""
-    aol_model_strong: str = ""
-    aol_model_fallback: str = ""
+    # ---- Models: both run locally in Ollama (docs/implementation-plan.md, "Models for this sprint") ----
+    ollama_url: str = "http://127.0.0.1:11434"
+    aol_text_model: str = "qwen3:8b"  # every call that writes text (planner, sub-agents, extract, writer)
+    aol_decision_model: str = "autotrust-jev:9b-nvfp4"  # typed decisions (coverage, judge, brief check)
+    aol_min_confidence: float = 0.6  # a Jev answer below this goes to the text model instead
+    aol_model_timeout_s: float = 180.0  # per call; local models are slow, and the first call loads the model
+    aol_model_keep_alive: str = "10m"  # how long Ollama keeps a model loaded after a call
+    openrouter_api_key: SecretStr = SecretStr("")  # optional backup, not wired yet
 
     aol_search_provider: Literal["tavily", "brave"] = "tavily"
     aol_search_page_text: bool = True  # ask the provider for each result's full page text (ADR 0006)
