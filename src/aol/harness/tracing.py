@@ -48,12 +48,17 @@ def safe_url(url: httpx.URL) -> str:
     return str(url.copy_with(params=params)) if params else str(url)
 
 
+_NOT_SUMMARIZED = {"budget_left"}  # shown separately by the caller
+
+
 def summarize(result: ToolResult) -> str:
     """One line describing what a tool returned, e.g. '8 hits' or 'pages: 3'."""
     if result.error:
         return result.error
     parts = []
     for key, value in result.data.items():
+        if key in _NOT_SUMMARIZED:
+            continue
         parts.append(f"{len(value)} {key}" if isinstance(value, list) else f"{key}={value}")
     return ", ".join(parts) or "no data"
 
@@ -92,6 +97,13 @@ class Tracer:
                 ms=ms,
                 detail={"inputs": inputs, "summary": summarize(result), "error": result.error},
             )
+        )
+
+    def check(self, name: str, message: str) -> None:
+        """Show a harness check that changed or stopped a tool call (registry.py)."""
+        self._print(f"[yellow]  ✋ {name}[/]  {escape(message)}")
+        self.events.append(
+            TraceEvent(kind="check", name=name, status="refused", ms=0, detail={"why": message})
         )
 
     # ---- http level ----

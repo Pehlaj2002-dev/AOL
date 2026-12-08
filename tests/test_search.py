@@ -187,3 +187,23 @@ async def test_injection_in_snippet_is_removed_and_page_text_only_flagged() -> N
     assert hit["snippet"].startswith("Apex has 40 trucks.")
     assert hit["injection_flags"] == ["override instructions", "role change"]
     assert hit["page_text"] == page_text  # never changed: quotes are checked against it
+
+
+@respx.mock
+async def test_html_codes_in_titles_and_snippets_are_decoded() -> None:
+    respx.post(TAVILY).mock(
+        return_value=_tavily_results(
+            {
+                "title": "Headcount &amp; Staff | LeadIQ",
+                "url": "https://example.com/a",
+                "content": "Tom &#39;s &quot;best&quot; &lt;3",
+                "raw_content": "Fish &amp; chips",
+            }
+        )
+    )
+    async with httpx.AsyncClient() as client:
+        result = await search(TavilyProvider("test-key", client), "Apex")
+    [hit] = result.data["hits"]
+    assert hit["title"] == "Headcount & Staff | LeadIQ"
+    assert hit["snippet"] == 'Tom \'s "best" <3'
+    assert hit["page_text"] == "Fish &amp; chips"  # page text is kept exactly as sent

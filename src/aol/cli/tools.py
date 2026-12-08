@@ -5,15 +5,19 @@ server exposes, with a traced HTTP client, so every request and response can be 
 """
 
 import asyncio
-from typing import Annotated
+import json
+from typing import Annotated, Any
 
 import httpx
 import typer
 from rich.console import Console
 from rich.table import Table
 
+from aol.cli.options import DepthChoice
 from aol.config import get_settings
 from aol.core.regions import country_name
+from aol.harness.budget import Budget
+from aol.harness.registry import connect_registry
 from aol.harness.tracing import Tracer
 from aol.mcp_server.contracts import ToolResult, ToolStatus
 from aol.mcp_server.store import open_page_store
@@ -162,3 +166,87 @@ def fetch_command(
     if note:
         console.print(f"[yellow]Note:[/yellow] {note}")
     print_pages(result)
+
+
+# ---- through the registry and the MCP server ----
+
+
+@tool_app.command("list")
+def list_command() -> None:
+    """List the tools the MCP server offers, as the harness discovers them (over stdio)."""
+    asyncio.run(_list_tools())
+
+
+async def _list_tools() -> None:
+    async with connect_registry(Budget.for_depth("standard")) as registry:
+        for spec in registry.tools.values():
+            console.print(f"\n[bold]{spec.name}[/bold]  {spec.description}")
+            required = set(spec.input_schema.get("required", []))
+            for arg, schema in spec.input_schema.get("properties", {}).items():
+                kind = schema.get("type") or " | ".join(
+                    str(option.get("type")) for option in schema.get("anyOf", [])
+                )
+                extra = "required" if arg in required else f"default {json.dumps(schema.get('default'))}"
+                console.print(f"   {arg:<12} {kind:<16} [dim]{extra}[/dim]")
+
+
+def _parse_calls(pairs: list[str]) -> list[tuple[str, dict[str, Any]]]:
+    if len(pairs) % 2:
+        raise typer.BadParameter('give NAME JSON pairs, e.g. search \'{"query": "Apex"}\'')
+    calls: list[tuple[str, dict[str, Any]]] = []
+    for name, raw in zip(pairs[::2], pairs[1::2], strict=True):
+        try:
+            args = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise typer.BadParameter(f"{name}: arguments are not valid JSON ({exc.msg})") from exc
+        if not isinstance(args, dict):
+            raise typer.BadParameter(f"{name}: arguments must be a JSON object")
+        calls.append((name, args))
+    return calls
+
+
+def print_result(name: str, result: ToolResult) -> None:
+    status = result.status.value
+    colour = "green" if result.status is ToolStatus.OK else "red"
+    console.print(f"\n[bold]{name}[/bold] [{colour}]{status}[/{colour}]")
+    if result.error:
+        console.print(f"   [red]{result.error}[/red]")
+    note = result.data.get("note")
+    if note:
+        console.print(f"[yellow]Note:[/yellow] {note}")
+    for skipped in result.data.get("skipped", []):
+        console.print(f"   [yellow]skipped[/yellow] {skipped['url']}  [dim]{skipped['reason']}[/dim]")
+    if result.status is ToolStatus.OK and name == "search":
+        print_hits(result)
+    elif result.status is ToolStatus.OK and name == "fetch":
+        print_pages(result)
+    left = result.data.get("budget_left", {})
+    pages, cost, rounds = left.get("pages"), left.get("cost_usd"), left.get("rounds")
+    console.print(f"   [dim]budget left: {pages} pages, ${cost}, {rounds} rounds[/dim]")
+
+
+@tool_app.command("call")
+def call_command(
+    calls: Annotated[
+        list[str],
+        typer.Argument(help='NAME JSON pairs, run in order in one job, e.g. search \'{"query": "Apex"}\''),
+    ],
+    depth: Annotated[
+        DepthChoice, typer.Option(case_sensitive=False, help="Budget size")
+    ] = DepthChoice.standard,
+    verbose: VerboseOption = False,
+) -> None:
+    """Run tool calls the way an agent will: through the registry's checks, over MCP, to the server.
+
+    The calls share one job, so you can watch the per-job checks: a repeated query is refused, a URL
+    fetched twice is skipped, and fetch only takes URLs that an earlier search in the same job returned.
+    """
+    parsed = _parse_calls(calls)
+    tracer = Tracer(verbose=verbose)
+    asyncio.run(_run_calls(parsed, Budget.for_depth(depth.value), tracer))
+
+
+async def _run_calls(calls: list[tuple[str, dict[str, Any]]], budget: Budget, tracer: Tracer) -> None:
+    async with connect_registry(budget, tracer) as registry:
+        for name, args in calls:
+            print_result(name, await registry.call(name, args))

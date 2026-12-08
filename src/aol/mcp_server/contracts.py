@@ -13,6 +13,7 @@ class ToolStatus(StrEnum):
     ROBOTS_DISALLOWED = "robots_disallowed"
     UNSUPPORTED_CONTENT = "unsupported_content"
     INVALID_INPUT = "invalid_input"
+    REFUSED = "refused"  # stopped by a per-job rule in the harness (budget, repeat, unknown URL); never sent
     ERROR = "error"
 
 

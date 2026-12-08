@@ -1,6 +1,7 @@
 """`search` tool behind a provider interface (ADR 0004)."""
 
 import asyncio
+import html
 import time
 from typing import Protocol
 
@@ -30,6 +31,12 @@ class SearchProvider(Protocol):
         domains: list[str] | None,
         country: str | None = None,
     ) -> list[SearchHit]: ...
+
+
+def plain(text: str) -> str:
+    """Decode HTML codes that providers leave in titles and snippets ("&amp;" -> "&").
+    Not used on page_text: quotes are checked against it exactly as the provider sent it."""
+    return html.unescape(text)
 
 
 class TavilyProvider:
@@ -77,9 +84,9 @@ class TavilyProvider:
         resp.raise_for_status()
         return [
             SearchHit(
-                title=r.get("title", ""),
+                title=plain(r.get("title", "")),
                 url=r["url"],
-                snippet=r.get("content", ""),
+                snippet=plain(r.get("content", "")),
                 score=r.get("score"),
                 published=r.get("published_date"),
                 page_text=r.get("raw_content") or None,
@@ -124,9 +131,9 @@ class BraveProvider:
         results = resp.json().get("web", {}).get("results", [])
         return [
             SearchHit(
-                title=r.get("title", ""),
+                title=plain(r.get("title", "")),
                 url=r["url"],
-                snippet=r.get("description", ""),
+                snippet=plain(r.get("description", "")),
                 published=r.get("age"),
             )
             for r in results

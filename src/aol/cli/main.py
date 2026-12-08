@@ -1,13 +1,13 @@
 """`aol` command line."""
 
 import json
-from enum import StrEnum
 from typing import Annotated
 
 import typer
 from pydantic import ValidationError
 from rich.console import Console
 
+from aol.cli.options import DepthChoice
 from aol.cli.tools import tool_app
 from aol.core.state import JobRequest
 
@@ -27,12 +27,6 @@ _OPTION_NAMES = {
     "region": "--region",
     "context": "--context",
 }
-
-
-class DepthChoice(StrEnum):
-    quick = "quick"
-    standard = "standard"
-    deep = "deep"
 
 
 def parse_bool(value: str, option: str) -> bool:
