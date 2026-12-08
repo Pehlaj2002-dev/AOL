@@ -42,7 +42,7 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 - [x] Sub-agent loop: parallel tool calls, loop guard, fetch only known URLs (ADR 0007)
 
 ## Tue Dec 15: first report (gate)
-- [ ] Coverage check + one gap round, angle notes
+- [x] Coverage check + one gap round, angle notes
 - [ ] First end-to-end report
 
 ## Wed Dec 16: writer and checks
