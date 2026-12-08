@@ -217,7 +217,7 @@ async def test_search_saves_page_text_as_provider_extract() -> None:
     store = FakeStore()
     async with httpx.AsyncClient() as client:
         result = await search(TavilyProvider("k", client), "Apex", store=store)
-    [snap] = store.snapshots  # B has no text; LinkedIn's text was dropped before saving
+    [snap] = store.snapshots  # B has no text; the LinkedIn result was removed before saving
     assert (snap.url, snap.via, snap.text) == (
         "https://example.com/a",
         "provider_extract",
@@ -227,7 +227,7 @@ async def test_search_saves_page_text_as_provider_extract() -> None:
     hits = result.data["hits"]
     assert hits[0]["snapshot_id"] == snap.id
     assert hits[1]["snapshot_id"] is None
-    assert hits[2]["snapshot_id"] is None
+    assert len(hits) == 2
 
 
 @respx.mock

@@ -136,25 +136,32 @@ async def test_page_text_off_asks_for_none() -> None:
 
 
 @respx.mock
-async def test_page_text_from_do_not_fetch_sites_is_dropped() -> None:
+async def test_results_from_do_not_fetch_sites_are_removed() -> None:
     respx.post(TAVILY).mock(
         return_value=_tavily_results(
-            {
-                "title": "L",
-                "url": "https://pk.linkedin.com/company/x",
-                "content": "s",
-                "raw_content": "Profile",
-            },
+            {"title": "L1", "url": "https://pk.linkedin.com/company/x", "content": "s", "raw_content": "P"},
             {"title": "A", "url": "https://example.com/a", "content": "s", "raw_content": "Kept"},
+            {"title": "L2", "url": "https://www.linkedin.com/in/y", "content": "s"},
+            {"title": "Z", "url": "https://www.zoominfo.com/c/x/1", "content": "s"},
         )
     )
     async with httpx.AsyncClient() as client:
         result = await search(TavilyProvider("test-key", client), "Apex")
     hits = result.data["hits"]
-    assert hits[0]["page_text"] is None
-    assert hits[0]["url"] == "https://pk.linkedin.com/company/x"  # the hit itself stays
-    assert hits[1]["page_text"] == "Kept"
-    assert "linkedin.com" in result.data["note"]
+    assert [h["url"] for h in hits] == ["https://example.com/a"]
+    assert hits[0]["page_text"] == "Kept"
+    assert "Removed 3 results from do-not-fetch sites: linkedin.com (2), zoominfo.com." in result.data["note"]
+
+
+@respx.mock
+async def test_lookalike_domain_is_not_removed() -> None:
+    respx.post(TAVILY).mock(
+        return_value=_tavily_results({"title": "N", "url": "https://notlinkedin.com/a", "content": "s"})
+    )
+    async with httpx.AsyncClient() as client:
+        result = await search(TavilyProvider("test-key", client), "Apex")
+    assert len(result.data["hits"]) == 1
+    assert "note" not in result.data
 
 
 @pytest.mark.parametrize("max_results", [0, 21, -1])

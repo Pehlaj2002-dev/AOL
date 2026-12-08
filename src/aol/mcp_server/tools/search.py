@@ -160,13 +160,22 @@ def with_country(query: str, country: str) -> tuple[str, str]:
     return sent, f"Added '{country}' to the query for the region filter: {sent!r}."
 
 
-def drop_forbidden_page_text(hits: list[SearchHit]) -> tuple[list[SearchHit], str | None]:
-    """Remove provider page text for sites on the do-not-fetch list, so search can't get around it."""
-    dropped = sorted({d for h in hits if h.page_text and (d := blocked_domain(h.url))})
-    if not dropped:
+def drop_blocked_hits(hits: list[SearchHit]) -> tuple[list[SearchHit], str | None]:
+    """Remove results from sites on the do-not-fetch list (AGENTS.md rule 8), with their page text,
+    so an agent never sees them and search cannot get around the list. Says what was removed."""
+    removed: dict[str, int] = {}
+    kept: list[SearchHit] = []
+    for hit in hits:
+        domain = blocked_domain(hit.url)
+        if domain:
+            removed[domain] = removed.get(domain, 0) + 1
+        else:
+            kept.append(hit)
+    if not removed:
         return hits, None
-    cleaned = [h.model_copy(update={"page_text": None}) if blocked_domain(h.url) else h for h in hits]
-    return cleaned, f"Page text discarded for do-not-fetch sites: {', '.join(dropped)}."
+    count = sum(removed.values())
+    sites = ", ".join(f"{d} ({n})" if n > 1 else d for d, n in sorted(removed.items()))
+    return kept, f"Removed {count} result{'s' if count > 1 else ''} from do-not-fetch sites: {sites}."
 
 
 def guard_hit(hit: SearchHit) -> SearchHit:
@@ -239,7 +248,7 @@ async def search(
         )
     except httpx.HTTPError as exc:
         return ToolResult(status=ToolStatus.ERROR, error=f"{provider.name}: {exc}")
-    hits, dropped = drop_forbidden_page_text(hits)
+    hits, dropped = drop_blocked_hits(hits)
     saved_note = store_note if any(h.page_text for h in hits) else None
     if store is not None:
         hits, saved_note = await save_page_texts(store, hits)

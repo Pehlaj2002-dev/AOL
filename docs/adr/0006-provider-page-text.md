@@ -14,8 +14,8 @@ cleaned full text of each result in the same call (`include_raw_content`).
 - The text goes in `SearchHit.page_text`. It is **untrusted page text** (AGENTS.md rule 4): it never goes into an
   agent's context. It is stored as a snapshot with source `provider_extract` and used by `extract_facts`,
   so the "no quote, no fact" check runs against it like any fetched page.
-- The do-not-fetch list still applies: page text for a blocked domain (e.g. linkedin.com) is discarded, and the
-  result's note says so.
+- The do-not-fetch list still applies: results from a blocked domain (e.g. linkedin.com) are removed from the
+  search results with their page text, and the result's note says how many were removed and from where.
 - `max_results` is limited to 1 to 20 (Tavily's maximum); anything else is `INVALID_INPUT` with no request sent.
 
 ## Consequences
