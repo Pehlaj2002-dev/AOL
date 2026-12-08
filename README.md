@@ -23,6 +23,14 @@ uv run aol run "Research Apex Logistics in Lahore for a sales pitch" --hitl true
 
 ![Architecture](docs/architecture.svg)
 
+## Plain `aol` command (optional)
+`uv run aol …` always works. To type just `aol …`, install it once as an editable tool:
+```bash
+uv tool install --editable .     # puts `aol` in ~/.local/bin; code edits apply immediately
+uv tool install --editable . --reinstall   # only after adding a new dependency
+```
+Run it from the project folder: settings and API keys are read from `.env` in the current folder.
+
 ## Development
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run mypy   # lint
