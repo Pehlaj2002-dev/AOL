@@ -1,6 +1,9 @@
-"""PostgresPageStore against a real database. Skipped unless AOL_TEST_DATABASE_URL is set, e.g.
-AOL_TEST_DATABASE_URL=postgresql://localhost/aol uv run pytest tests/test_store_postgres.py
-Rows it creates are deleted at the end."""
+"""PostgresPageStore against your real Postgres: the DATABASE_URL in .env (the same one `aol` uses).
+
+Runs with the normal `uv run pytest` when that Postgres is up; skipped, with the reason, when it is not.
+AOL_TEST_DATABASE_URL, if set, points it at another database instead.
+Rows it creates use a random `aol-test-….example` host and are deleted at the end.
+"""
 
 import os
 import uuid
@@ -9,11 +12,26 @@ from datetime import date, timedelta
 import psycopg
 import pytest
 
+from aol.config import Settings
 from aol.mcp_server.contracts import ToolStatus
 from aol.mcp_server.store import NewSnapshot, open_page_store
 
-DB = os.environ.get("AOL_TEST_DATABASE_URL", "")
-pytestmark = pytest.mark.skipif(not DB, reason="AOL_TEST_DATABASE_URL not set")
+# Read at import time: the autouse fixture in conftest.py empties DATABASE_URL for every other test.
+DB = os.environ.get("AOL_TEST_DATABASE_URL") or Settings().database_url.get_secret_value()
+
+
+def _why_skip() -> str | None:
+    if not DB:
+        return "DATABASE_URL is not set in .env"
+    try:
+        with psycopg.connect(DB, connect_timeout=2):
+            return None
+    except psycopg.OperationalError:
+        return "Postgres is not reachable at DATABASE_URL (is Postgres.app running?)"
+
+
+_SKIP = _why_skip()
+pytestmark = pytest.mark.skipif(_SKIP is not None, reason=_SKIP or "")
 
 
 async def test_save_and_read_back_from_postgres() -> None:
