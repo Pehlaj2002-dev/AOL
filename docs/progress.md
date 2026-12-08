@@ -1,0 +1,63 @@
+# AOL V1 progress
+
+Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by hand or let Claude update it.
+`- [x]` done · `- [~]` in progress · `- [ ]` to do. The plan behind it: `docs/implementation-plan.md`.
+
+## Tue Dec 8: setup
+- [x] Repo setup with uv (no Makefile)
+- [x] Plain Postgres + pgvector, migrations applied (ADR 0005)
+- [x] MCP server skeleton (MCPServer, mcp 2.x)
+- [x] `aol run` parameter checks (hitl, depth, since, region)
+
+## Wed Dec 9: search and fetch
+- [x] Live tool trace (`--verbose`) and `aol tool search`
+- [x] Region added to the search query, with a note
+- [x] Safe fetch: do-not-fetch list, SSRF check, robots.txt, redirects, statuses
+- [x] Full page text from Tavily (ADR 0006)
+- [x] People-data sites on the do-not-fetch list
+- [x] Prompt-injection guard, code layer (ADR 0007)
+- [x] Open PR for `feat/research-tools`
+- [x] Piece 4: save pages to Postgres, 7-day page cache
+- [x] Harness tool registry + MCP client (MCP server tools also save pages)
+- [x] Remove do-not-fetch results from search (S1-07)
+- [x] Usage limits: per job (rounds, pages, searches), searches per day, token caps; no dollar caps (ADR 0008)
+- [x] LangGraph skeleton: all 11 stages as placeholders, parallel research, gap round once, rewrite once, Postgres checkpointer (ADR 0009), `aol run` / `resume` / `status`
+
+## Thu Dec 10: facts, models, planner
+- [ ] `extract_facts` with exact-quote check (+ injection fence, ADR 0007)
+- [ ] Model adapter: Jev + Qwen, both local in Ollama; JSON schema check, retry, fallback
+- [x] Install Ollama + one 7–8B model on the MacBook (Ollama 0.40.21, qwen3:8b)
+- [x] Local Jev: autotrust-jev:9b-nvfp4 in Ollama, tested Noul / Choice / Score
+- [ ] Planner prompt + plan schema check
+
+## Fri Dec 11: memory, coverage, budget
+- [ ] `memory_lookup` and `check_coverage`
+- [ ] Budget guard and trace logger
+- [ ] 15 eval queries (5 local Pakistani) with ideal angles
+
+## Mon Dec 14: HITL and sub-agents
+- [~] HITL pause/resume in the CLI (done in the skeleton), revise prompt (to do)
+- [ ] Context builder
+- [ ] Sub-agent loop: parallel tool calls, loop guard, fetch only known URLs (ADR 0007)
+
+## Tue Dec 15: first report (gate)
+- [ ] Coverage check + one gap round, angle notes
+- [ ] First end-to-end report
+
+## Wed Dec 16: writer and checks
+- [ ] Writer prompt (facts / inferences / recommendations)
+- [ ] Citation and number/name checks in code
+- [ ] Eval runner and scorers
+
+## Thu Dec 17: judge
+- [ ] LLM judge, rewrite-once loop, removal flag
+- [ ] Brief check, save + memory write
+
+## Fri Dec 18: evaluation
+- [ ] Eval baseline per search provider, model benchmark per tier
+- [ ] Fix top failures; `render` only if fetch success < 80%
+
+## Mon Dec 21: release
+- [ ] Resume-from-checkpoint test, error handling
+- [ ] README and CLI help
+- [ ] Tag `v1.0.0`

@@ -1,0 +1,88 @@
+"""PostgresPageStore against your real Postgres: the DATABASE_URL in .env (the same one `aol` uses).
+
+Runs with the normal `uv run pytest` when that Postgres is up; skipped, with the reason, when it is not.
+AOL_TEST_DATABASE_URL, if set, points it at another database instead.
+Rows it creates use a random `aol-test-….example` host and are deleted at the end.
+"""
+
+import os
+import uuid
+from datetime import date, timedelta
+
+import psycopg
+import pytest
+
+from aol.config import Settings
+from aol.mcp_server.contracts import ToolStatus
+from aol.mcp_server.store import NewSnapshot, open_page_store
+
+# Read at import time: the autouse fixture in conftest.py empties DATABASE_URL for every other test.
+DB = os.environ.get("AOL_TEST_DATABASE_URL") or Settings().database_url.get_secret_value()
+
+
+def _why_skip() -> str | None:
+    if not DB:
+        return "DATABASE_URL is not set in .env"
+    try:
+        with psycopg.connect(DB, connect_timeout=2):
+            return None
+    except psycopg.OperationalError:
+        return "Postgres is not reachable at DATABASE_URL (is Postgres.app running?)"
+
+
+_SKIP = _why_skip()
+pytestmark = pytest.mark.skipif(_SKIP is not None, reason=_SKIP or "")
+
+
+async def test_save_and_read_back_from_postgres() -> None:
+    host = f"aol-test-{uuid.uuid4().hex[:8]}.example"
+    url = f"https://{host}/page"
+    try:
+        async with open_page_store(DB) as (store, note):
+            assert store is not None, note
+            ok = NewSnapshot(
+                url=url,
+                status=ToolStatus.OK,
+                http_status=200,
+                title="T",
+                published_at=date(2026, 12, 1),
+                text="Some clean text.",
+                final_url=url + "/final",
+                detail="3 words of clean text",
+                injection_flags=["role change"],
+            )
+            first = await store.save(ok)
+            await store.save(ok.model_copy(update={"via": "provider_extract"}))
+            await store.save(ok.model_copy(update={"status": ToolStatus.BLOCKED, "text": None}))
+            cached = await store.cached(url, timedelta(days=7))
+            assert cached is not None
+            assert cached.id == first  # newest ok *fetch* snapshot, not provider text or a failure
+            assert (cached.text, cached.final_url, cached.injection_flags) == (
+                "Some clean text.",
+                url + "/final",
+                ["role change"],
+            )
+            assert cached.published_at == date(2026, 12, 1)
+            assert await store.cached(url, timedelta(seconds=0)) is None
+            assert await store.cached(url + "/other", timedelta(days=7)) is None
+    finally:
+        with psycopg.connect(DB, autocommit=True) as conn:
+            conn.execute("delete from pages where url like %s", (f"https://{host}/%",))
+            conn.execute("delete from domains where host = %s", (host,))
+
+
+async def test_usage_log_counts_todays_searches() -> None:
+    from aol.harness.usage import open_usage_log
+
+    name = f"aol-test-{uuid.uuid4().hex[:8]}"
+    try:
+        async with open_usage_log(DB) as (log, note):
+            assert log is not None, note
+            before = await log.today()
+            await log.record("search", name, searches=1)
+            await log.record("model", name)
+            after = await log.today()
+        assert after.searches - before.searches == 1
+    finally:
+        with psycopg.connect(DB, autocommit=True) as conn:
+            conn.execute("delete from usage_log where name = %s", (name,))

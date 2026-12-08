@@ -21,6 +21,7 @@ dependencies = [
   "structlog",
   "pyyaml",
   "pycountry>=26.2.16",
+  "jsonschema>=4",
 ]
 
 [project.optional-dependencies]
@@ -68,9 +69,11 @@ files = ["src"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["trafilatura.*", "tavily.*", "pgvector.*"]
+module = ["trafilatura.*", "tavily.*", "pgvector.*", "jsonschema.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["ignore:SOCKS support in urllib3"]
