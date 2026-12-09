@@ -6,6 +6,44 @@ from aol.config import Settings, get_settings
 from aol.core.state import Depth
 
 MAX_PARALLEL_CALLS = 5
+FILL_SLOTS_SEARCHES = 1  # the entity search before planning comes out of the job's searches
+
+
+def split_allowance(total: int, shares: dict[str, float]) -> dict[str, int]:
+    """Split `total` (searches or pages) between angles so the parts never add up to more than `total`.
+
+    Every angle first gets 1, so the last angle to run is never starved; the rest goes by share (largest
+    remainder, so nothing is left unused). With fewer than one per angle, the largest shares get one."""
+    if not shares or total <= 0:
+        return dict.fromkeys(shares, 0)
+    by_share = sorted(shares, key=lambda a: -shares[a])
+    if total < len(shares):
+        return {a: 1 if a in by_share[:total] else 0 for a in shares}
+    rest = total - len(shares)
+    weight = sum(shares.values()) or 1.0
+    exact = {a: rest * shares[a] / weight for a in shares}
+    out = {a: 1 + int(exact[a]) for a in shares}
+    leftover = total - sum(out.values())
+    for a in sorted(shares, key=lambda a: -(exact[a] - int(exact[a])))[:leftover]:
+        out[a] += 1
+    return out
+
+
+def round_allowances(
+    depth: Depth, shares: dict[str, float], round_: int, settings: Settings | None = None
+) -> dict[str, dict[str, int]]:
+    """Searches and pages per angle for one research round, from the job's caps (ADR 0008).
+
+    Round 1 splits what the gap reserve leaves (searches also lose fill_slots' one); the gap round splits
+    the reserve. The registry still enforces the job's total, so this only decides who gets what."""
+    job = Budget.for_job(depth, settings)
+    if round_ == 1:
+        searches = job.searches - job.reserved_searches - FILL_SLOTS_SEARCHES
+        pages = job.pages - job.reserved_pages
+    else:
+        searches, pages = job.reserved_searches, job.reserved_pages
+    split_searches, split_pages = split_allowance(searches, shares), split_allowance(pages, shares)
+    return {a: {"searches": split_searches[a], "pages": split_pages[a]} for a in shares}
 
 
 class BudgetExceeded(Exception):

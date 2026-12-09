@@ -113,14 +113,22 @@ def test_a_note_citing_nothing_known_cites_every_fact_and_says_so() -> None:
 
 def test_open_key_questions_are_always_the_first_gaps() -> None:
     draft = NoteDraft.model_validate(
-        {"takeaway": "t", "facts": ["F1"], "gaps": ["free credits?", "Only one source for the price"]}
+        {"takeaway": "t", "facts": ["F1"], "gaps": ["free credits?", "Rests on one source: the price?"]}
     )
     note, _ = check_note(draft, LABELS, _brief(), _result(["id-1"], open_questions=["Free credits?"]))
-    assert note["gaps"] == ["Free credits?", "Only one source for the price"]
+    assert note["gaps"] == ["Free credits?", "Rests on one source: the price?"]
+
+
+def test_gaps_that_are_remarks_not_questions_are_dropped() -> None:
+    # Pakistan-China (Dec 9): "... is not fully detailed in the provided facts." told the reader nothing
+    gaps = merge_gaps(
+        [], ["The nuclear agreement is not fully detailed in the provided facts.", "Who signed it?"]
+    )
+    assert gaps == ["Who signed it?"]
 
 
 def test_merge_gaps_drops_blank_and_repeated_text_and_caps_the_list() -> None:
-    gaps = merge_gaps(["A?"], ["a", " ", *(f"gap {n}" for n in range(10))])
+    gaps = merge_gaps(["A?"], ["a?", " ", *(f"gap {n}?" for n in range(10))])
     assert gaps[0] == "A?"
     assert len(gaps) == 6
 

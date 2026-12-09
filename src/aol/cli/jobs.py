@@ -4,6 +4,7 @@ import sys
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import typer
@@ -19,13 +20,15 @@ from aol.core.graph import Graph, build_graph
 from aol.core.jobs import JobStore, PostgresJobStore, StepSummary, open_job_store
 from aol.core.nodes import Stages
 from aol.core.slots import Tools
-from aol.core.state import Depth, JobRequest, Plan, UserQuestion
+from aol.core.state import Depth, JobRequest, Plan, ReportFormat, UserQuestion
+from aol.core.writer import ReportParts, render
 from aol.harness.budget import Budget
 from aol.harness.models import ModelClient
 from aol.harness.registry import connect_registry
 from aol.harness.steps import StepRecorder
 from aol.harness.tracing import Tracer
 from aol.harness.usage import open_usage_log
+from aol.mcp_server.contracts import ToolStatus
 
 console = Console()
 
@@ -84,7 +87,11 @@ def describe(node: str, update: dict[str, Any] | None) -> str:
         cited = sum(len(n["fact_ids"]) for n in notes)
         return f"{len(notes)} notes, {cited} facts cited" if notes else ""
     if node == "verify":
-        return "rewrite once" if u.get("rewrite") else "ok"
+        verify = u.get("verify") or {}
+        removed = f"{verify.get('removed_share', 0):.0%} of sentences removed"
+        return "rewrite once" if u.get("rewrite") else removed
+    if node == "brief_check":
+        return "not built yet (Dec 17): the report is not judged against the goal"
     return ""
 
 
@@ -219,7 +226,58 @@ def show_outcome(values: dict[str, Any]) -> None:
         console.print(Markdown(values["report"]) if as_markdown else values["report"])
 
 
-async def run_job(request: JobRequest, stages: Stages | None = None) -> str:
+def save_report(report: str, out: Path) -> None:
+    """Write the report to `out` (folders made as needed) and say where."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(report if report.endswith("\n") else report + "\n", encoding="utf-8")
+    console.print(f"report saved: [bold]{out}[/bold]")
+
+
+async def rendered_report(values: dict[str, Any], tools: Tools, report_format: ReportFormat) -> str | None:
+    """A finished job's report, rendered again from its saved parts in `report_format`.
+    Sources come back through `read_facts`. None when the job has no report yet."""
+    data = values.get("report_parts")
+    if not data:
+        return None
+    parts = ReportParts.from_json(data)
+    facts: dict[str, dict[str, Any]] = {}
+    if fact_ids := parts.fact_ids():
+        read = await tools.call("read_facts", {"fact_ids": fact_ids, "with_quotes": True})
+        if read.status is not ToolStatus.OK or not read.data:
+            console.print(f"[yellow]sources unreadable:[/yellow] {read.error or read.status.value}")
+        else:
+            facts = {str(f["id"]): f for f in read.data["facts"]}
+    return render(parts, facts, report_format)
+
+
+async def export_report(job_id: str, report_format: ReportFormat | None, out: Path | None) -> None:
+    """`aol report`: print or save a finished job's report, in its own format or another one."""
+    url = get_settings().database_url.get_secret_value()
+    async with open_checkpointer(url) as (saver, saver_note):
+        if saver_note:
+            console.print(f"[red]Cannot read the job:[/red] {saver_note}")
+            raise typer.Exit(1)
+        values = (await build_graph(None, None, saver).aget_state(_config(job_id))).values
+    if not values.get("report"):
+        console.print(f"[red]Job {job_id} has no report yet.[/red] (see: aol status {job_id})")
+        raise typer.Exit(1)
+    own: ReportFormat = values.get("request", {}).get("report_format", "markdown")
+    wanted = report_format or own
+    report: str | None = values["report"]
+    if wanted != own:
+        async with open_tools("quick", Tracer()) as tools:
+            report = await rendered_report(values, tools, wanted)
+        if report is None:
+            console.print("[red]This job saved no report parts, so it can only be shown as written.[/red]")
+            raise typer.Exit(1)
+    assert report is not None
+    if out:
+        save_report(report, out)
+    else:
+        console.print(Markdown(report) if wanted == "markdown" else report)
+
+
+async def run_job(request: JobRequest, stages: Stages | None = None, out: Path | None = None) -> str:
     """Start a job: save it, print its id at once (FR1), then run the graph."""
     url = get_settings().database_url.get_secret_value()
     model_trace, tool_trace = (
@@ -241,7 +299,13 @@ async def run_job(request: JobRequest, stages: Stages | None = None) -> str:
         console.print(f"job [bold]{job_id}[/bold]  depth={request.depth}  hitl={request.human_in_loop}")
         graph = build_graph(stages, jobs, saver)
         first = {"job_id": job_id, "request": request.model_dump(mode="json")}
-        await drive(graph, job_id, first, jobs, can_resume=saver_note is None, recorder=recorder)
+        try:
+            await drive(graph, job_id, first, jobs, can_resume=saver_note is None, recorder=recorder)
+        finally:
+            if out is not None:
+                report = (await graph.aget_state(_config(job_id))).values.get("report")
+                if report:
+                    save_report(report, out)
     return job_id
 
 
@@ -330,10 +394,13 @@ def show_trace(s: StepSummary) -> None:
         return
     failed = f"  [red]{s.failed} failed[/red]" if s.failed else ""
     refused = f"  ·  {s.refused} refused by the budget" if s.refused else ""
-    console.print(
-        f"  trace: {s.steps} steps  ·  {s.model_calls} model calls ({s.tokens_in:,}→{s.tokens_out:,} tokens, "
-        f"{s.model_ms / 1000:.0f} s)  ·  {s.tool_calls} tool calls{refused}  ·  {s.checks} checks{failed}"
+    waited = (
+        f", {s.model_wait_ms / 1000:.0f} s of it waiting for the model" if s.model_wait_ms >= 1000 else ""
     )
+    tokens = f"{s.tokens_in:,}→{s.tokens_out:,} tokens"
+    model = f"{s.model_calls} model calls ({tokens}, {s.model_ms / 1000:.0f} s{waited})"
+    tools = f"{s.tool_calls} tool calls{refused}"
+    console.print(f"  trace: {s.steps} steps  ·  {model}  ·  {tools}  ·  {s.checks} checks{failed}")
     if s.slowest:
         slow = ", ".join(f"{name} ({step}) {ms / 1000:.1f} s" for step, name, ms in s.slowest)
         console.print(f"  slowest: {slow}")

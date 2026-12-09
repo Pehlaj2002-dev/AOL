@@ -52,9 +52,17 @@ async def memory_lookup(
     max_age_days: int,
     limit: int = DEFAULT_LIMIT,
     store_note: str | None = None,
+    saved_before: str | None = None,
 ) -> ToolResult:
-    """Saved facts close in meaning to `query`, from pages read in the last `max_age_days`. Never raises."""
+    """Saved facts close in meaning to `query`, from pages read in the last `max_age_days`. Never raises.
+    `saved_before` (ISO time, the job's start) leaves out facts the job itself saved: they are not memory."""
     started = time.perf_counter()
+    try:
+        before = datetime.fromisoformat(saved_before) if saved_before else None
+    except ValueError:
+        return _fail(ToolStatus.INVALID_INPUT, "saved_before must be an ISO date and time", started)
+    if before is not None and before.tzinfo is None:
+        before = before.replace(tzinfo=UTC)
     query = " ".join(query.split())[:MAX_QUERY_CHARS]
     if not query:
         return _fail(ToolStatus.INVALID_INPUT, "query is empty", started)
@@ -67,7 +75,7 @@ async def memory_lookup(
     try:
         [vector] = await models.embed([query], kind="query")
         found = await store.similar_facts(
-            vector, get_settings().aol_embed_model, timedelta(days=max_age_days), limit * OVERFETCH
+            vector, get_settings().aol_embed_model, timedelta(days=max_age_days), limit * OVERFETCH, before
         )
     except ModelError as exc:
         return _fail(ToolStatus.ERROR, f"model: {exc}", started)

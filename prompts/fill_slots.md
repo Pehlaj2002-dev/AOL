@@ -1,6 +1,6 @@
 ---
 name: fill_slots
-version: 2
+version: 3
 tier: cheap
 description: "Extract subject, goal, scope and output type from a raw request"
 ---
@@ -17,7 +17,8 @@ Inputs:
 
 Extract:
 - subject_as_written: the subject in the user's own words, with every name, version and number exactly
-  as they wrote it. Add nothing, correct nothing.
+  as they wrote it. Add nothing, correct nothing. Only the entity or topic: leave out the task or purpose
+  ("for a pitch on ...", "to compare ...", "brief on ...").
 - subject: the exact entity or topic, named fully when entity_matches clearly show it (e.g. the maker
   and product line, a company's site or city). Never change what the user wrote to fit the results: if
   they wrote a name, version or number the results do not show, keep theirs and ask (see questions).
@@ -26,7 +27,9 @@ Extract:
 - goal: what the person will do with the report. If unstated, infer the most likely goal and set
   goal_inferred = true.
 - time_range: resolve relative words ("recent", "this year") against today. If unstated, null.
-- regions: only if stated or clearly implied.
+- time_range: only when the request speaks about time; otherwise null.
+- regions: only places the request names. Do not split a country into its provinces or cities, and do
+  not add regions you think are relevant: ask instead (see questions).
 - output_type: report | comparison | brief | digest. Default report.
 - questions: ask, do not assume. For each thing you would otherwise have to guess and that would change
   what gets researched (which entity, which version, what the report is for, which region, which time),

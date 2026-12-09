@@ -139,6 +139,54 @@ class ThinStages(Stages):
         return dict.fromkeys(state.get("angles", {}), thin), []
 
 
+class LimitStages(ThinStages):
+    """Every search is refused by the daily limit; `facts` says whether angles found any before that."""
+
+    def __init__(self, facts: bool) -> None:
+        super().__init__()
+        self.facts = facts
+
+    async def research(self, task: ResearchTask) -> dict[str, Any]:
+        update = await super().research(task)
+        for result in update["angles"].values():
+            result["searches_stopped"] = "daily search limit reached"
+            result["fact_ids"] = ["f1"] if self.facts else []
+        return update
+
+
+async def test_daily_limit_with_no_facts_fails_the_job_without_a_gap_round() -> None:
+    jobs = FakeJobs()
+    stages = LimitStages(facts=False)
+    graph = graph_with(stages, jobs)
+    ran = await run(graph, start())
+    assert ran[-2:] == ["coverage", "fail"]
+    assert stages.rounds == [1, 1, 1]
+    assert jobs.statuses[-1] == "failed"
+    assert jobs.error == "no searches left: daily search limit reached"
+
+
+async def test_daily_limit_after_some_facts_writes_with_a_flag_and_no_gap_round() -> None:
+    stages = LimitStages(facts=True)
+    graph = graph_with(stages)
+    await run(graph, start())
+    assert stages.rounds == [1, 1, 1]
+    state = (await graph.aget_state(CONFIG)).values
+    assert state["status"] == "done"
+    assert "searches stopped before research finished: daily search limit reached" in state["flags"]
+
+
+class StoppedSearchStages(Stages):
+    async def fill_slots(self, state: JobState) -> dict[str, Any]:
+        return {"error": "no searches left: daily search limit reached"}
+
+
+async def test_no_searches_at_the_start_fails_before_planning() -> None:
+    jobs = FakeJobs()
+    ran = await run(graph_with(StoppedSearchStages(), jobs), start())
+    assert ran == ["fill_slots", "fail"]
+    assert jobs.error == "no searches left: daily search limit reached"
+
+
 async def test_gap_round_runs_once_never_twice() -> None:
     stages = ThinStages()
     graph = graph_with(stages)

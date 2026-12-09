@@ -253,3 +253,32 @@ async def test_live_ollama_answers_both_kinds() -> None:
         )
     assert angles.angles
     assert decided["supported"].yes
+
+
+def test_context_size_has_a_fixed_floor_so_the_model_is_not_reloaded() -> None:
+    from aol.harness.models import context_size
+
+    assert context_size(4_000, 500, floor=12288) == 12288  # small and medium calls share one size
+    assert context_size(40_000, 500, floor=12288) > 12288  # a larger call still gets room
+
+
+@respx.mock
+async def test_each_call_records_where_its_time_went() -> None:
+    respx.post(f"{OLLAMA}/api/chat").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "message": {"content": '{"ok": true}'},
+                "load_duration": 3_000_000_000,
+                "prompt_eval_duration": 500_000_000,
+                "eval_duration": 200_000_000,
+            },
+        )
+    )
+    async with ModelClient(Settings(_env_file=None, ollama_url=OLLAMA)) as models:  # type: ignore[call-arg]
+        await models.complete_json(Prompt("probe", 1, "agent", "say ok"), Ok)  # Ok: defined below
+    assert models.calls[-1].detail == {"load_ms": 3000, "read_ms": 500, "write_ms": 200}
+
+
+class Ok(BaseModel):
+    ok: bool

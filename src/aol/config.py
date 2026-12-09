@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     ollama_url: str = "http://127.0.0.1:11434"
     aol_text_model: str = "qwen3:8b"  # every call that writes text (planner, sub-agents, extract, writer)
     aol_decision_model: str = "autotrust-jev:9b-nvfp4"  # typed decisions (coverage, judge, brief check)
+    aol_num_ctx: int = 12288  # fixed model context: Ollama reloads the model when it changes
     aol_embed_model: str = "qwen3-embedding:0.6b"  # memory: facts and lookups (1024-dim vectors)
     aol_min_confidence: float = 0.6  # a Jev answer below this goes to the text model instead
     aol_model_timeout_s: float = 180.0  # per call; local models are slow, and the first call loads the model
@@ -55,6 +56,7 @@ class Settings(BaseSettings):
         default=0.2, ge=0, lt=1
     )  # share of pages and searches kept for the gap round
     aol_parallel_angles: int = 2  # angles researched at once; a local model answers one call at a time
+    aol_extract_passage_tokens: int = 2500  # long pages: keep the passages closest to the question
     aol_extract_max_input_tokens: int = 6000  # page text is cut to this before extract_facts
 
     aol_user_agent: str = "AOL-ResearchBot/1.0"

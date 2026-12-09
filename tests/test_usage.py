@@ -8,7 +8,7 @@ from aol.config import Settings
 from aol.harness.budget import Budget, depth_caps
 from aol.harness.registry import connect_registry
 from aol.harness.usage import Kind, UsageToday, over_limit
-from aol.mcp_server.contracts import ToolStatus
+from aol.mcp_server.contracts import ToolStatus, stops_job
 from tests.test_registry import A, FakeTools
 
 SETTINGS = Settings(_env_file=None, aol_daily_searches=60)  # type: ignore[call-arg]
@@ -100,6 +100,7 @@ async def test_daily_search_limit_refuses_search_but_not_fetch() -> None:
         fetched = await reg.call("fetch", {"urls": [A]})
     assert searched.status is ToolStatus.REFUSED
     assert "daily search limit reached" in str(searched.error)
+    assert stops_job(searched)  # no later search in the job can work: research stops (graph.py)
     assert fetched.status is ToolStatus.OK  # our own downloads are not limited per day
     assert tools.names_sent() == ["fetch"]
 
@@ -122,6 +123,7 @@ async def test_unreadable_usage_log_stops_searches() -> None:
         result = await reg.call("search", {"query": "Apex"})
     assert result.status is ToolStatus.REFUSED
     assert "usage log unreadable" in str(result.error)
+    assert stops_job(result)
     assert tools.sent == []
 
 

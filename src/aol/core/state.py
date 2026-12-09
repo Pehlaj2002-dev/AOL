@@ -78,7 +78,7 @@ class Plan(BaseModel):
             raise ValueError(
                 f"no subagent serves these required findings: {unserved}. Fix it without adding a "
                 "subagent: add each finding to the `serves` list of the closest existing subagent and add a "
-                "key question for it, or remove the finding if the goal does not need it"
+                "key question for it. Do not remove a finding: each one is part of what the user asked"
             )
         ids = [sa.id for sa in self.subagents]
         if len(ids) != len(set(ids)):

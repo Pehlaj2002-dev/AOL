@@ -15,8 +15,9 @@ The checked parts are kept (`ReportParts`, with store fact ids per sentence) for
 A model failure gives a report built from the notes' takeaways, and a flag: the job still ends with a report.
 """
 
+import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -25,6 +26,8 @@ from aol.core.job import AngleNote
 from aol.core.state import ReportFormat
 from aol.harness.models import ModelError, Models
 from aol.harness.prompts import load_prompt
+from aol.mcp_server.tools.sources import WEAK_KINDS
+from aol.mcp_server.tools.verify import numbers_in
 
 LABEL = re.compile(r"\[\s*(F\d+)\s*\]", re.IGNORECASE)
 SPACE_BEFORE_PUNCT = re.compile(r"\s+([.,;:!?])")
@@ -65,6 +68,8 @@ class ReportParts:
     assumptions: list[str] = field(default_factory=list)
     dropped: int = 0  # sentences removed for having no known citation
     by: Literal["model", "code"] = "model"
+    verified: bool = False  # the verify stage checked every sentence against its quotes
+    removed: list[tuple[str, str]] = field(default_factory=list)  # (sentence, why) removed by verify
 
     def to_json(self) -> dict[str, Any]:
         def sentences(items: list[Sentence]) -> list[dict[str, Any]]:
@@ -80,7 +85,35 @@ class ReportParts:
             "assumptions": self.assumptions,
             "dropped": self.dropped,
             "by": self.by,
+            "verified": self.verified,
+            "removed": [{"text": t, "why": w} for t, w in self.removed],
         }
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> "ReportParts":
+        """The parts `to_json` saved in the job state, to render again (e.g. in another format)."""
+
+        def sentences(items: list[dict[str, Any]]) -> list[Sentence]:
+            return [Sentence(text=str(i["text"]), fact_ids=[str(f) for f in i["fact_ids"]]) for i in items]
+
+        return cls(
+            title=str(data.get("title", "")),
+            lead=sentences(data.get("lead", [])),
+            findings=[(str(g["heading"]), sentences(g["sentences"])) for g in data.get("findings", [])],
+            inferences=sentences(data.get("inferences", [])),
+            recommendations=sentences(data.get("recommendations", [])),
+            gaps=[str(g) for g in data.get("gaps", [])],
+            assumptions=[str(a) for a in data.get("assumptions", [])],
+            dropped=int(data.get("dropped", 0)),
+            by="code" if data.get("by") == "code" else "model",
+            verified=bool(data.get("verified", False)),
+            removed=[(str(r["text"]), str(r["why"])) for r in data.get("removed", [])],
+        )
+
+    def fact_ids(self) -> list[str]:
+        """Every fact cited anywhere in the report, in order, without repeats."""
+        groups = [self.lead, *(s for _, s in self.findings), self.inferences, self.recommendations]
+        return list(dict.fromkeys(f for group in groups for sentence in group for f in sentence.fact_ids))
 
 
 def cited_fact_ids(notes: dict[str, AngleNote]) -> list[str]:
@@ -110,7 +143,8 @@ def notes_block(notes: dict[str, AngleNote], facts: dict[str, dict[str, Any]], l
             for fact_id in shown:
                 fact = facts[fact_id]
                 when = f", {fact['event_date']}" if fact.get("event_date") else ""
-                lines.append(f"- {label_of[fact_id]}. {fact['statement']} ({fact['site']}{when})")
+                kind = f", {fact['source_kind']}" if fact.get("source_kind") else ""
+                lines.append(f"- {label_of[fact_id]}. {fact['statement']} ({fact['site']}{kind}{when})")
         inferences = [(i["text"], cite(i["fact_ids"])) for i in note["inferences"]]
         if inferences:
             lines.append("Inferences:")
@@ -151,13 +185,26 @@ def check_draft(
             kept.append(sentence)
         return kept
 
-    findings = [(g.heading.strip(), kept) for g in draft.findings if (kept := keep(g.sentences))]
+    lead = keep(draft.lead)
+    in_lead = {_norm(s.text) for s in lead}
+    findings = [
+        (g.heading.strip(), kept)
+        for g in draft.findings
+        if (
+            kept := [s for s in keep(g.sentences) if _norm(s.text) not in in_lead]
+        )  # the lead says it already
+    ]
+    inferences, restated = split_inferences(keep(draft.inferences))
+    if restated:
+        findings.append((OTHER_FINDINGS, restated))  # checked as facts by verify, like any finding
     parts = ReportParts(
         title=draft.title.strip() or "Research report",
-        lead=keep(draft.lead),
+        lead=lead,
         findings=findings,
-        inferences=keep(draft.inferences),
-        recommendations=keep(draft.recommendations, need_citation=False),
+        inferences=inferences,
+        recommendations=keep(
+            [r for r in draft.recommendations if not GENERIC_ADVICE.search(r)], need_citation=False
+        ),
         gaps=gaps,
         assumptions=assumptions,
     )
@@ -170,6 +217,88 @@ def check_draft(
     if not parts.lead and not parts.findings:
         flags.append("writer: no cited finding survived the checks")
     return parts, flags
+
+
+OTHER_FINDINGS = "Other findings"
+MIN_INFERENCE_FACTS = 2  # an inference combines facts; one citation means it restates one fact
+
+
+def _norm(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def weak_only(sentence: Sentence, facts: dict[str, dict[str, Any]]) -> bool:
+    """True when every source behind the sentence is labelled a weak kind (unlabelled ones count as not
+    weak: a missing label is no evidence against a source)."""
+    kinds = [facts[i].get("source_kind") for i in sentence.fact_ids if i in facts]
+    return bool(kinds) and all(k in WEAK_KINDS for k in kinds)
+
+
+def move_weak_lead(parts: ReportParts, facts: dict[str, dict[str, Any]]) -> ReportParts:
+    """The lead is what a reader takes away: a sentence resting only on weak sources moves to the findings."""
+    weak = [s for s in parts.lead if weak_only(s, facts)]
+    if not weak:
+        return parts
+    findings = [*parts.findings, (OTHER_FINDINGS, weak)]
+    return replace(parts, lead=[s for s in parts.lead if s not in weak], findings=findings)
+
+
+# A finding that repeats an earlier sentence in other words. Meaning alone cannot tell: "the free tier gives
+# 1,000 credits" vs "... 4,000 credits" scores 0.93, a real repeat with other wording 0.81 (measured Dec 9 on
+# qwen3-embedding:0.6b). So a repeat must keep the same numbers, and be very close in meaning, or cite the
+# same facts and be fairly close.
+REPEAT_SIMILARITY = 0.9
+SAME_FACTS_SIMILARITY = 0.75
+
+
+def _cosine(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b, strict=True))
+    norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
+    return dot / norm if norm else 0.0
+
+
+def is_repeat(new: Sentence, old: Sentence, similarity: float) -> bool:
+    """True when `new` says what `old` already said (see REPEAT_SIMILARITY)."""
+    if numbers_in(new.text) != numbers_in(old.text):
+        return False
+    same_facts = set(new.fact_ids) == set(old.fact_ids)
+    return similarity >= REPEAT_SIMILARITY or (same_facts and similarity >= SAME_FACTS_SIMILARITY)
+
+
+async def drop_repeats(parts: ReportParts, models: Models) -> ReportParts:
+    """Drop finding sentences that repeat the lead or an earlier finding; empty groups go too. If the
+    embedding model is down, the parts come back unchanged."""
+    findings = [s for _, group in parts.findings for s in group]
+    if not findings:
+        return parts
+    try:
+        vectors = await models.embed([s.text for s in [*parts.lead, *findings]], kind="document")
+    except ModelError:
+        return parts
+    seen = list(zip(parts.lead, vectors, strict=False))
+    repeats: set[int] = set()
+    for n, (sentence, vector) in enumerate(zip(findings, vectors[len(parts.lead) :], strict=True)):
+        if any(is_repeat(sentence, old, _cosine(vector, v)) for old, v in seen):
+            repeats.add(n)
+        else:
+            seen.append((sentence, vector))
+    if not repeats:
+        return parts
+    kept: list[tuple[str, list[Sentence]]] = []
+    n = 0
+    for heading, group in parts.findings:
+        left = [s for i, s in enumerate(group, start=n) if i not in repeats]
+        n += len(group)
+        if left:
+            kept.append((heading, left))
+    return replace(parts, findings=kept)
+
+
+def split_inferences(sentences: list[Sentence]) -> tuple[list[Sentence], list[Sentence]]:
+    """(real inferences, restated facts): a sentence citing fewer than MIN_INFERENCE_FACTS distinct facts
+    is a fact, not an inference, so it moves to the findings."""
+    real = [s for s in sentences if len(set(s.fact_ids)) >= MIN_INFERENCE_FACTS]
+    return real, [s for s in sentences if len(set(s.fact_ids)) < MIN_INFERENCE_FACTS]
 
 
 def note_gaps(notes: dict[str, AngleNote]) -> list[str]:
@@ -191,6 +320,80 @@ def fallback_parts(notes: dict[str, AngleNote], gaps: list[str], assumptions: li
         assumptions=assumptions,
         by="code",
     )
+
+
+# "do more research" is not a next step for the reader's goal (Pakistan-China report, Dec 9)
+GENERIC_ADVICE = re.compile(r"\b(further|more|additional) (research|analysis|investigation|study)\b", re.I)
+
+SentenceKind = Literal["fact", "inference"]
+REMOVED_WHY = {
+    "no_citation": "its sources could not be found",
+    "number_not_in_quotes": "a number is not in its sources",
+    "not_supported": "its sources do not say this",
+    "off_topic": "not about the report's subject",
+}
+
+
+def checked_sentences(parts: ReportParts) -> dict[str, tuple[Sentence, SentenceKind]]:
+    """The sentences the verify stage checks, by id: lead and findings as facts, then inferences.
+    Recommendations are advice, not claims, and are not checked."""
+    out: dict[str, tuple[Sentence, SentenceKind]] = {}
+    for n, sentence in enumerate(parts.lead):
+        out[f"lead-{n}"] = (sentence, "fact")
+    for g, (_, sentences) in enumerate(parts.findings):
+        for n, sentence in enumerate(sentences):
+            out[f"finding-{g}-{n}"] = (sentence, "fact")
+    for n, sentence in enumerate(parts.inferences):
+        out[f"inference-{n}"] = (sentence, "inference")
+    return out
+
+
+def drop_sentences(
+    parts: ReportParts,
+    sentences: dict[str, tuple[Sentence, SentenceKind]],
+    removed: set[str],
+    verdicts: dict[str, dict[str, Any]],
+) -> ReportParts:
+    """The parts without the removed sentences (empty finding groups go too); each removal is listed."""
+    gone = {id(sentences[i][0]) for i in removed if i in sentences}
+
+    def keep(items: list[Sentence]) -> list[Sentence]:
+        return [s for s in items if id(s) not in gone]
+
+    listed = [
+        (sentences[i][0].text, REMOVED_WHY.get(str(verdicts[i].get("verdict")), "not supported"))
+        for i in sentences
+        if i in removed
+    ]
+    findings = [(title, kept) for title, group in parts.findings if (kept := keep(group))]
+    return replace(
+        parts,
+        lead=keep(parts.lead),
+        findings=findings,
+        inferences=keep(parts.inferences),
+        removed=[*parts.removed, *listed],
+    )
+
+
+def source_list(
+    parts: ReportParts, facts: dict[str, dict[str, Any]], sources: dict[str, int], markdown: bool
+) -> str:
+    """Each source, then the exact quotes from it that the report's sentences rest on (when known)."""
+    cited = parts.fact_ids()
+    quotes: dict[str, list[str]] = {}
+    for fact_id in cited:
+        fact = facts.get(fact_id)
+        if fact and fact.get("quote") and fact["quote"] not in quotes.setdefault(fact["url"], []):
+            quotes[fact["url"]].append(fact["quote"])
+    site_of = {f["url"]: f["site"] for f in facts.values()}
+    kind_of = {f["url"]: f.get("source_kind") for f in facts.values()}
+    lines: list[str] = []
+    for url, n in sources.items():
+        kind = kind_of.get(url)
+        site = f"{site_of.get(url, url)} ({kind.replace('_', ' ')})" if kind else site_of.get(url, url)
+        lines.append(f"{n}. {site} — <{url}>" if markdown else f"[{n}] {site} — {url}")
+        lines += [f'    - "{q}"' if markdown else f'      "{q}"' for q in quotes.get(url, [])]
+    return "\n".join(lines)
 
 
 def render(parts: ReportParts, facts: dict[str, dict[str, Any]], report_format: ReportFormat) -> str:
@@ -224,7 +427,7 @@ def render(parts: ReportParts, facts: dict[str, dict[str, Any]], report_format: 
     if parts.lead:
         out.append(" ".join(cite(s) for s in parts.lead))
     if parts.findings:
-        out.append(heading("Verified facts", 2))
+        out.append(heading("Verified facts" if parts.verified else "Findings (not yet verified)", 2))
         for title, sentences in parts.findings:
             if title:
                 out.append(heading(title, 3))
@@ -237,15 +440,11 @@ def render(parts: ReportParts, facts: dict[str, dict[str, Any]], report_format: 
         out += [heading("Couldn't verify", 2), bullets(parts.gaps)]
     if parts.assumptions:
         out += [heading("Assumptions", 2), bullets(parts.assumptions)]
+    if parts.removed:
+        lines = [f"{text} ({why})" for text, why in parts.removed]
+        out += [heading("Removed by verification", 2), bullets(lines)]
     if sources:
-        site_of = {f["url"]: f["site"] for f in facts.values()}
-        lines = [
-            f"{n}. {site_of.get(url, url)} — <{url}>"
-            if markdown
-            else f"[{n}] {site_of.get(url, url)} — {url}"
-            for url, n in sources.items()
-        ]
-        out += [heading("Sources", 2), "\n".join(lines)]
+        out += [heading("Sources", 2), source_list(parts, facts, sources, markdown)]
     return "\n\n".join(out) + "\n"
 
 
@@ -288,4 +487,5 @@ async def write_report(models: Models, given: WriterInput) -> tuple[str, ReportP
         parts = fallback_parts(given.notes, gaps, given.assumptions)
         return render(parts, facts, given.report_format), parts, [f"writer: {exc}"]
     parts, flags = check_draft(draft, labels, gaps, given.assumptions)
+    parts = await drop_repeats(move_weak_lead(parts, facts), models)
     return render(parts, facts, given.report_format), parts, flags

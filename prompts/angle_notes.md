@@ -1,6 +1,6 @@
 ---
 name: angle_notes
-version: 1
+version: 3
 tier: agent
 description: "Turn one angle's saved facts into a short note: takeaway, cited facts, inferences, gaps"
 ---
@@ -32,7 +32,9 @@ Write:
   list above.
 - "inferences": at most 3 conclusions the facts point to but do not state outright. Each lists the labels
   it rests on in "from". Skip this when there is nothing worth inferring; never guess.
-- "gaps": what is still unknown or rests on a single source. Do not repeat the open key questions
+- "gaps": questions a reader would still want answered that the facts above do not answer, each written as
+  a question ending in "?". Never describe the facts themselves ("not detailed in the provided facts"),
+  and never list a claim the facts already support. Do not repeat the open key questions
   above; code adds them.
 
 Use no outside knowledge. Output JSON only:

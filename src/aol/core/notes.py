@@ -45,10 +45,13 @@ def _key(text: str) -> str:
 
 
 def merge_gaps(open_questions: list[str], gaps: list[str]) -> list[str]:
-    """Open key questions first, then the model's gaps that are not the same text; at most MAX_GAPS."""
+    """Open key questions first, then the model's gaps that are not the same text; at most MAX_GAPS.
+    A model gap must be a question: remarks about the facts ("not detailed in the provided facts") are
+    dropped, since a reader cannot act on them."""
     out: list[str] = []
     seen: set[str] = set()
-    for gap in [*open_questions, *gaps]:
+    questions = [g for g in gaps if g.strip().endswith("?")]
+    for gap in [*open_questions, *questions]:
         key = _key(gap)
         if key and key not in seen:
             seen.add(key)
@@ -61,7 +64,8 @@ def facts_block(facts: list[dict[str, str | None]]) -> str:
     lines = []
     for n, fact in enumerate(facts, start=1):
         when = f", {fact['event_date']}" if fact.get("event_date") else ""
-        lines.append(f"F{n}. {fact['statement']} ({fact['site']}{when})")
+        kind = f", {fact['source_kind']}" if fact.get("source_kind") else ""
+        lines.append(f"F{n}. {fact['statement']} ({fact['site']}{kind}{when})")
     return "\n".join(lines)
 
 

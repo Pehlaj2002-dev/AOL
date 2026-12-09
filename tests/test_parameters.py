@@ -104,7 +104,7 @@ def _capture_request(monkeypatch: pytest.MonkeyPatch) -> None:
     """These tests check how the CLI reads its options; they don't run the research graph."""
     captured.clear()
 
-    async def fake_run_job(request: JobRequest, stages: object = None) -> str:
+    async def fake_run_job(request: JobRequest, stages: object = None, out: object = None) -> str:
         captured.append(request)
         return "job-1"
 

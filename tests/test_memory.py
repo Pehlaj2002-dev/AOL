@@ -223,3 +223,34 @@ async def test_round_two_does_not_look_in_memory_again() -> None:
     models = FakeModels({"subagent": [step(done=True, why_done="ok")]})
     await Researcher(models, tools).run(task(2, previous_fact_ids=["f"]))
     assert "memory_lookup" not in tools.names()
+
+
+async def test_lookup_leaves_out_facts_saved_since_the_job_started() -> None:
+    # Pakistan-China (Dec 9): one angle "recalled" 15 facts another angle of the same job had just saved
+    store, _ = await _store_with("Tavily free tier gives 1,000 credits.")
+    job_start = datetime.now(UTC)
+    await embed_facts(store, FakeModels(), {})
+    later = await store.save_facts(
+        [NewFact(snapshot_id=store.snapshots[0].id, statement="Tavily free tier credits reset monthly.",
+                 quote="y", quote_start=50, quote_end=51)]
+    )  # fmt: skip
+    await embed_facts(store, FakeModels(), {later[0]: "Tavily free tier credits reset monthly."})
+    result = await memory_lookup(
+        store, FakeModels(), "Tavily free tier credits", max_age_days=30, saved_before=job_start.isoformat()
+    )
+    assert result.data is not None
+    assert [f["statement"] for f in result.data["facts"]] == ["Tavily free tier gives 1,000 credits."]
+
+
+async def test_research_passes_the_job_start_to_memory() -> None:
+    tools = ScriptedTools()
+    models = FakeModels({"subagent": [step(done=True, why_done="ok")]})
+    await Researcher(models, tools).run(task(started_at="2026-12-09T13:00:00+00:00"))
+    assert tools.calls[0][1]["saved_before"] == "2026-12-09T13:00:00+00:00"
+
+
+def test_recommendations_to_do_more_research_are_dropped() -> None:
+    from aol.core.writer import GENERIC_ADVICE
+
+    assert GENERIC_ADVICE.search("Further research into CPEC 2.0 should be conducted.")
+    assert not GENERIC_ADVICE.search("Start on the free tier and move to Project at 4,000 credits.")

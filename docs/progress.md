@@ -34,7 +34,7 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 ## Fri Dec 11: memory, coverage, budget
 - [x] `memory_lookup` and `check_coverage` (planner does not see memory yet: needs the eval set first)
 - [~] Budget guard and trace logger (trace logger done: agent_steps + aol status)
-- [ ] 15 eval queries (5 local Pakistani) with ideal angles
+- [x] 15 eval queries (5 local Pakistani) with ideal angles (`evals/queries.yaml`, shape checked by `aol.evals.queries`)
 
 ## Mon Dec 14: HITL and sub-agents
 - [x] HITL pause/resume in the CLI, revise prompt (also used for plan-check retries)
@@ -46,8 +46,8 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 - [x] First end-to-end report (writer from angle notes, cited; sentence checks come Dec 16)
 
 ## Wed Dec 16: writer and checks
-- [~] Writer prompt (facts / inferences / recommendations) (v2 in use; tune after evals)
-- [ ] Citation and number/name checks in code
+- [~] Writer prompt (facts / inferences / recommendations) (v4: source kinds, conflicts, real inferences, decision-only recommendations; code drops repeats and weak-only lead sentences; tune after evals)
+- [~] Citation and number/name checks in code (citations, numbers, judge with support + added-reading + relevance questions; names not yet)
 - [ ] Eval runner and scorers
 
 ## Thu Dec 17: judge

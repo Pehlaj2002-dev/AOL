@@ -99,6 +99,7 @@ async def test_tools_and_their_arguments_are_discovered_from_the_real_server() -
             "check_coverage",
             "read_facts",
             "memory_lookup",
+            "verify_sentences",
         }
         fetch_args = reg.tools["fetch"].input_schema["properties"]
         assert set(fetch_args) == {"urls", "use_cache"}  # the server's ctx is not an argument

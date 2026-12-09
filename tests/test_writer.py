@@ -200,7 +200,7 @@ def state(report_format: str = "markdown", hitl: bool = False) -> JobState:
 async def test_stage_reads_the_cited_facts_and_writes_in_the_requested_format() -> None:
     tools = FactTools()
     out = await Stages(models=FakeModels({"writer": [DRAFT]}), tools=tools).write(state("text"))
-    assert tools.calls == [{"fact_ids": ["a", "b", "c"]}]
+    assert tools.calls == [{"fact_ids": ["a", "b", "c"], "with_quotes": True}]
     assert out["report"].startswith("TAVILY IS CHEAP TO START")
     assert "ran on defaults" in out["report"]  # no person confirmed the plan
     assert out["report_parts"]["lead"][0] == {"text": "Plans start at $30.", "fact_ids": ["a"]}
@@ -218,3 +218,97 @@ async def test_stage_with_unreadable_facts_still_ends_with_a_report() -> None:
         "writer: facts unreadable: could not read facts",
         "writer: no facts to write from",
     ]
+
+
+def test_saved_parts_render_again_in_the_other_format() -> None:
+    from aol.core.writer import ReportParts, Sentence, render
+
+    parts = ReportParts(
+        title="Tavily pricing",
+        lead=[Sentence("Plans start at $30 a month.", ["a"])],
+        findings=[("Free tier", [Sentence("The free tier gives 1,000 credits.", ["b", "a"])])],
+        recommendations=[Sentence("Start on the free tier.", [])],
+        gaps=["Rate limits"],
+    )
+    again = ReportParts.from_json(parts.to_json())
+    assert again == parts
+    assert again.fact_ids() == ["a", "b"]
+    facts = {
+        "a": {"id": "a", "url": "https://tavily.com/pricing", "site": "tavily.com"},
+        "b": {"id": "b", "url": "https://docs.tavily.com/credits", "site": "docs.tavily.com"},
+    }
+    text = render(again, facts, "text")
+    assert text.startswith("TAVILY PRICING")
+    assert "Plans start at $30 a month. [1]" in text
+    assert "[1] tavily.com — https://tavily.com/pricing" in text
+    assert "](https://" in render(again, facts, "markdown")
+
+
+def test_an_inference_citing_one_fact_moves_to_the_findings() -> None:
+    draft = ReportDraft.model_validate(
+        {
+            "title": "t",
+            "lead": ["Plans start at $30 [F1]."],
+            "findings": [{"heading": "Price", "sentences": ["The free tier gives 1,000 credits [F2]."]}],
+            "inferences": ["About 1,000 searches a month are free [F2].", "Small teams likely fit [F1][F3]."],
+        }
+    )
+    parts, _ = check_draft(draft, LABELS, [], [])
+    assert [s.text for s in parts.inferences] == ["Small teams likely fit."]
+    assert parts.findings[-1][0] == "Other findings"
+    assert [s.text for s in parts.findings[-1][1]] == ["About 1,000 searches a month are free."]
+
+
+def test_a_finding_the_lead_already_states_is_not_repeated() -> None:
+    draft = ReportDraft.model_validate(
+        {
+            "title": "t",
+            "lead": ["Plans start at $30 a month [F1]."],
+            "findings": [
+                {
+                    "heading": "Price",
+                    "sentences": ["Plans start at $30 a month [F1].", "Growth is $500 [F3]."],
+                },
+                {"heading": "Same", "sentences": ["plans start at $30 a month. [F1]"]},
+            ],
+        }
+    )
+    parts, _ = check_draft(draft, LABELS, [], [])
+    assert [(h, [s.text for s in g]) for h, g in parts.findings] == [("Price", ["Growth is $500."])]
+
+
+# ---- repeats ----
+
+
+async def test_a_finding_that_repeats_the_lead_in_other_words_is_dropped() -> None:
+    from aol.core.writer import ReportParts, Sentence, drop_repeats
+
+    lead = Sentence("Founded in 1990, the museum has three floors.", ["a"])
+    parts = ReportParts(
+        title="t",
+        lead=[lead],
+        findings=[
+            ("History", [Sentence("The museum was founded in 1990 and has three floors.", ["a"])]),
+            ("Prices", [Sentence("Tickets cost 12 euros.", ["b"]), Sentence("Tickets cost 6 euros.", ["b"])]),
+        ],
+    )
+    vectors = {lead.text: [1.0, 0.0], parts.findings[0][1][0].text: [0.95, 0.1],
+               "Tickets cost 12 euros.": [0.0, 1.0], "Tickets cost 6 euros.": [0.0, 1.0]}  # fmt: skip
+
+    class Fixed(FakeModels):
+        async def embed(self, texts: list[str], kind: str = "document") -> list[list[float]]:
+            return [vectors[t] for t in texts]
+
+    kept = await drop_repeats(parts, Fixed())
+    assert [h for h, _ in kept.findings] == ["Prices"]  # the repeat went, and its empty group with it
+    assert len(kept.findings[0][1]) == 2  # same meaning, different numbers: both kept
+
+
+def test_a_repeat_needs_the_same_numbers_and_close_meaning() -> None:
+    from aol.core.writer import Sentence, is_repeat
+
+    a, b = Sentence("Basic search costs 1 credit.", ["f"]), Sentence("A basic search uses 1 credit.", ["f"])
+    assert is_repeat(b, a, 0.8)  # same facts, fairly close
+    assert not is_repeat(b, Sentence(a.text, ["g"]), 0.8)  # other facts: needs 0.9
+    assert not is_repeat(Sentence("The free tier gives 4,000 credits.", ["g"]),
+                         Sentence("The free tier gives 1,000 credits.", ["f"]), 0.95)  # fmt: skip

@@ -30,7 +30,7 @@ from aol.core.state import SubAgentBrief
 from aol.harness.budget import Budget
 from aol.harness.models import ModelError, Models
 from aol.harness.prompts import load_prompt
-from aol.mcp_server.contracts import ToolResult, ToolStatus
+from aol.mcp_server.contracts import ToolResult, ToolStatus, stops_job
 from aol.mcp_server.untrusted import guard_for_agent
 
 MAX_ACTIONS = 5  # tool calls per round (PRD: up to 5)
@@ -89,6 +89,7 @@ class AngleRun:
     recalled: int = 0  # how many of `facts` came from memory, not from pages read now
     rounds: int = 0
     stopped: str = ""
+    searches_stopped: str = ""  # the daily search limit (or an unreadable usage log) refused a search
     flags: list[str] = field(default_factory=list)
 
     def unread(self) -> list[Hit]:
@@ -167,6 +168,7 @@ class Researcher:
         self.models = models
         self.tools = tools
         self.progress = progress or (lambda line: None)
+        self.started_at = ""
 
     async def run(self, task: ResearchTask) -> tuple[AngleResult, list[str]]:
         angle = SubAgentBrief.model_validate(task["angle"])
@@ -179,16 +181,24 @@ class Researcher:
         # Rounds are cheap (one short model call); pages and searches are what cost. So every angle gets a
         # few rounds to use its pages, however small its share.
         budget.rounds = max(budget.rounds, get_settings().aol_min_angle_rounds)
+        if "allowance" in task:  # split by the graph so the angles together never overrun the job
+            budget.searches = task["allowance"]["searches"]
+            budget.pages = task["allowance"]["pages"]
         run = AngleRun(angle=angle, budget=budget)
+        self.started_at = task.get("started_at", "")
         if task["round"] == 1:
             await self._recall(run)
             if angle.reuse_memory and run.recalled >= MIN_REUSED_FACTS:
                 run.stopped = "reused from memory"
             else:
-                await self._search(run, angle.search_hints.queries[:MAX_SEED_QUERIES])
+                seeds = min(MAX_SEED_QUERIES, budget.remaining()["searches"])
+                await self._search(run, angle.search_hints.queries[:seeds])
                 self._say(run, f"started: {len(run.queries)} searches, {len(run.hits)} results")
         stalls = 0
         while not run.stopped:
+            if run.searches_stopped and not run.unread():  # results already found can still be read
+                run.stopped = f"searches stopped: {run.searches_stopped}"
+                break
             if budget.remaining()["rounds"] <= 0:
                 run.stopped = "round budget used"
                 break
@@ -226,6 +236,8 @@ class Researcher:
         result = AngleResult(
             angle_id=angle.id, round=task["round"], coverage="pending", fact_ids=fact_ids, summary=summary
         )
+        if run.searches_stopped:
+            result["searches_stopped"] = run.searches_stopped
         return result, run.flags
 
     async def _recall(self, run: AngleRun) -> None:
@@ -233,7 +245,9 @@ class Researcher:
         counted as already found. The sub-agent sees them, so it can read less or stop sooner."""
         angle = run.angle
         query = " ".join([angle.objective, *angle.key_questions])
-        args = {"query": query, "max_age_days": angle.freshness_days, "limit": MEMORY_FACTS}
+        args: dict[str, Any] = {"query": query, "max_age_days": angle.freshness_days, "limit": MEMORY_FACTS}
+        if self.started_at:
+            args["saved_before"] = self.started_at  # this job's own facts are not memory
         result = await self.tools.call("memory_lookup", args)
         if result.status is not ToolStatus.OK:
             run.flags.append(f"research {angle.id}: memory skipped: {result.error or result.status.value}")
@@ -313,6 +327,8 @@ class Researcher:
             result = await self.tools.call("search", {"query": query, "max_results": 6})
             if result.status is ToolStatus.OK:
                 run.add_hits(result)
+            elif stops_job(result) and not run.searches_stopped:
+                run.searches_stopped = result.error or "search refused"
 
         await asyncio.gather(*(one(q) for q in queries))
 

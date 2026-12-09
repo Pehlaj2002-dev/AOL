@@ -26,6 +26,7 @@ class AngleResult(TypedDict):
     fact_ids: list[str]
     summary: str
     open_questions: NotRequired[list[str]]  # key questions the facts do not answer yet (coverage check)
+    searches_stopped: NotRequired[str]  # why no search works for the rest of the job (daily limit)
 
 
 class CoverageRating(TypedDict):
@@ -67,6 +68,8 @@ class ResearchTask(TypedDict):
     previous_fact_ids: NotRequired[list[str]]  # round 2: kept, so the gap round adds to round 1
     previous_summary: NotRequired[str]
     open_questions: NotRequired[list[str]]  # round 2: the key questions still unanswered
+    started_at: NotRequired[str]  # the job's start (ISO): memory leaves out facts saved since
+    allowance: NotRequired[dict[str, int]]  # searches and pages this angle may use (harness/budget.py)
 
 
 class Review(TypedDict):
@@ -79,6 +82,9 @@ class Review(TypedDict):
 class VerifyResult(TypedDict):
     needs_rewrite: bool
     removed_share: float
+    report: NotRequired[str]  # rendered again without the removed sentences
+    report_parts: NotRequired[dict[str, Any]]
+    flags: NotRequired[list[str]]
 
 
 def merge_angles(old: dict[str, AngleResult], new: dict[str, AngleResult]) -> dict[str, AngleResult]:
@@ -94,6 +100,7 @@ class JobState(TypedDict):
     job_id: str
     request: dict[str, Any]  # JobRequest, as JSON
     status: NotRequired[JobStatus]
+    started_at: NotRequired[str]  # ISO time fill_slots first ran: facts saved after it are this job's
     slots: NotRequired[dict[str, Any] | None]  # Slots, as JSON (fill_slots)
     entity_matches: NotRequired[list[dict[str, str]]]  # title, site, snippet from fill_slots' search
     plan: NotRequired[dict[str, Any] | None]  # Plan, as JSON

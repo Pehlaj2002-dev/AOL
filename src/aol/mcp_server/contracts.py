@@ -27,6 +27,14 @@ class ToolResult(BaseModel):
     error: str | None = None
 
 
+STOPS_JOB = "stops_job"  # in a refusal's data: no search will work for the rest of the job (daily limit)
+
+
+def stops_job(result: ToolResult) -> bool:
+    """True for a refusal that no later call in this job can get past (the daily search limit)."""
+    return result.status is ToolStatus.REFUSED and bool(result.data.get(STOPS_JOB))
+
+
 class SearchHit(BaseModel):
     title: str
     url: str

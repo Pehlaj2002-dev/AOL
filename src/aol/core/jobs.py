@@ -43,6 +43,7 @@ class StepSummary:
     failed: int  # real errors: a model down, timed out or answering badly; a tool error or bad input
     refused: int  # tool calls a harness rule stopped before sending (budget, repeat): not failures
     slowest: list[tuple[str, str, int]]  # (step, name, latency_ms), slowest first
+    model_wait_ms: int = 0  # part of model_ms spent waiting for the model lock (another call was running)
 
 
 class JobStore(Protocol):
@@ -116,7 +117,9 @@ class PostgresJobStore:
             slow = await (await conn.execute(_SLOWEST, (job_id, slowest))).fetchall()
         assert totals is not None  # an aggregate always returns one row
         counts = [int(v) for v in totals]
-        steps, model_calls, tokens_in, tokens_out, model_ms, tool_calls, checks, failed, refused = counts
+        steps, model_calls, tokens_in, tokens_out, model_ms, tool_calls, checks, failed, refused, wait_ms = (
+            counts
+        )
         return StepSummary(
             steps=steps,
             model_calls=model_calls,
@@ -127,6 +130,7 @@ class PostgresJobStore:
             checks=checks,
             failed=failed,
             refused=refused,
+            model_wait_ms=wait_ms,
             slowest=[(str(step), str(name), int(ms)) for step, name, ms in slow],
         )
 
@@ -144,7 +148,8 @@ select count(*),
        count(*) filter (where step = 'tool'),
        count(*) filter (where step = 'check'),
        count(*) filter (where status in ('error', 'invalid_input', 'unavailable', 'invalid')),
-       count(*) filter (where step = 'tool' and status = 'refused')
+       count(*) filter (where step = 'tool' and status = 'refused'),
+       coalesce(sum((output->>'wait_ms')::bigint) filter (where step = 'model'), 0)
 from agent_steps where job_id = %s
 """
 _SLOWEST = (

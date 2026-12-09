@@ -7,7 +7,7 @@ from typing import Any
 from langgraph.types import Command
 
 from aol.core.nodes import Stages
-from aol.core.planner import PlanDraft, make_plan, planner_values, repair
+from aol.core.planner import PlanDraft, drop_copied, make_plan, planner_values, repair
 from aol.core.state import JobRequest, Plan
 from aol.harness.models import ModelUnavailable
 from aol.harness.prompts import load_prompt
@@ -77,12 +77,32 @@ def test_serves_with_other_case_and_spacing_is_matched() -> None:
     Plan.model_validate(plan)
 
 
+def test_unserved_finding_goes_to_the_closest_angle_with_a_key_question() -> None:
+    # Pakistan-China (Dec 9): the retry dropped "public statements ... friendship" instead of placing it
+    findings = [*FINDINGS, "Public statements that highlight the friendship"]
+    draft = PlanDraft.model_validate(
+        plan_answer(
+            angle("pricing", FINDINGS[0], 0.5),
+            angle("benchmarks", FINDINGS[1], 0.5, objective="Find public statements by both labs"),
+            brief={"goal": "g", "subject": "s", "required_findings": findings},
+        )
+    )
+    plan = repair(draft)
+    Plan.model_validate(plan)  # passes plan_check now, with no planner retry
+    benchmarks = plan["subagents"][1]
+    assert benchmarks["serves"] == [FINDINGS[1], findings[2]]
+    assert benchmarks["key_questions"][-1] == (
+        "What do sources say about: Public statements that highlight the friendship?"
+    )
+
+
 def test_unknown_finding_is_left_for_plan_check() -> None:
     draft = PlanDraft.model_validate(
         plan_answer(angle("pricing", "Something else", 0.5), angle("benchmarks", FINDINGS[1], 0.5))
     )
     plan = repair(draft)
-    assert plan["subagents"][0]["serves"] == ["Something else"]
+    # the unknown entry stays for plan_check; the finding nobody served is placed beside it
+    assert plan["subagents"][0]["serves"] == ["Something else", FINDINGS[0]]
 
 
 # ---- prompt inputs ----
@@ -173,3 +193,40 @@ async def test_hitl_edit_revises_the_plan() -> None:
     paused = (await graph.aget_state(CONFIG)).values
     assert [a["id"] for a in paused["plan"]["subagents"]] == ["benchmarks"]
     assert paused["plan_version"] == 2
+
+
+def test_assumptions_copied_from_the_prompt_example_are_dropped() -> None:
+    # Pakistan-China job (Dec 9) carried "Assumed the Lahore-based Apex Logistics (apexlogistics.pk)"
+    prompt = (
+        load_prompt("planner").body
+        + '\nExample: ("Assumed the Lahore-based Apex Logistics (apexlogistics.pk)")'
+    )
+    plan = {
+        "assumptions": [
+            "Assumed the Lahore-based Apex Logistics (apexlogistics.pk)",
+            "Assumed 1947 to today",
+        ],
+        "questions_for_user": [{"question": "Which Apex Logistics?"}, {"question": "Which period?"}],
+    }
+    kept = drop_copied(plan, prompt + '\n("Which Apex Logistics?")')
+    assert kept["assumptions"] == ["Assumed 1947 to today"]
+    assert [q["question"] for q in kept["questions_for_user"]] == ["Which period?"]
+
+
+def test_assumptions_naming_something_only_the_prompt_mentions_are_dropped() -> None:
+    plan = {
+        "assumptions": [
+            "Assumed the Lahore-based Orbit Freight is the subject.",
+            "Assumed the goal is a pitch.",
+        ],
+        "questions_for_user": [{"question": "Do you mean Orbit Freight?"}, {"question": "Which year?"}],
+    }
+    prompt = "Example: Assumed the Lahore-based Orbit Freight (orbitfreight.example)."
+    kept = drop_copied(plan, prompt, given_text="Rooftop solar policy in Pakistan")
+    assert kept["assumptions"] == ["Assumed the goal is a pitch."]
+    assert [q["question"] for q in kept["questions_for_user"]] == ["Which year?"]
+    # the same name is fine when the user wrote it
+    plan["assumptions"] = ["Assumed the Lahore-based Orbit Freight is the subject."]
+    assert (
+        drop_copied(plan, prompt, given_text="Research Orbit Freight")["assumptions"] == plan["assumptions"]
+    )
