@@ -24,6 +24,7 @@ Rules:
 | planner_revise.md | 3. HITL edits, and the retry after a failed plan check | strong |
 | subagent.md | 5. Research loop | agent |
 | extract_facts.md | 5. Fact extraction (MCP tool) | cheap |
+| angle_notes.md | 7. Angle notes (takeaway, cited facts, inferences, gaps) | agent |
 | writer.md | 8. Write | strong |
 | judge.md | 9. Verify (LLM judge) | cheap |
 | brief_check.md | 10. Brief check | cheap |

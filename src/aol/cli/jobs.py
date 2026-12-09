@@ -74,6 +74,10 @@ def describe(node: str, update: dict[str, Any] | None) -> str:
     if node == "coverage":
         ratings = ", ".join(f"{a['angle_id']}: {a['coverage']}" for a in u.get("angles", {}).values())
         return ratings + (f"  → gap round for {', '.join(u['gap_round'])}" if u.get("gap_round") else "")
+    if node == "angle_notes":
+        notes = u.get("notes", {}).values()
+        cited = sum(len(n["fact_ids"]) for n in notes)
+        return f"{len(notes)} notes, {cited} facts cited" if notes else ""
     if node == "verify":
         return "rewrite once" if u.get("rewrite") else "ok"
     return ""
@@ -133,8 +137,12 @@ def ask_review(pause: Interrupt) -> dict[str, str] | None:
     return None
 
 
+FAILED_EXIT_CODE = 1  # `aol run` / `aol resume` exit with this when the job failed, so scripts can tell
+
+
 async def drive(graph: Graph, job_id: str, first: Any, jobs: JobStore | None, can_resume: bool) -> None:
-    """Run the graph until it finishes, pauses for the user, or a stage fails."""
+    """Run the graph until it finishes, pauses for the user, or a stage fails. A failed job ends the command
+    with exit code 1 (a pause for review is not a failure: exit code 0)."""
     config = _config(job_id)
     pending: Any = first
     try:
@@ -158,8 +166,10 @@ async def drive(graph: Graph, job_id: str, first: Any, jobs: JobStore | None, ca
         console.print(f"[red]Job failed:[/red] {message}")
         if can_resume:
             console.print(f"Continue from the last saved stage with: aol resume {job_id}")
-        return
+        raise typer.Exit(FAILED_EXIT_CODE) from exc
     show_outcome(state.values)
+    if state.values.get("status") == "failed":
+        raise typer.Exit(FAILED_EXIT_CODE)
 
 
 def show_outcome(values: dict[str, Any]) -> None:

@@ -35,6 +35,26 @@ class CoverageRating(TypedDict):
     open_questions: list[str]
 
 
+class NoteInference(TypedDict):
+    """A conclusion drawn from facts, with the facts it rests on (never zero)."""
+
+    text: str
+    fact_ids: list[str]
+
+
+class AngleNote(TypedDict):
+    """What the writer gets for one angle (PRD step 7). Fact ids are store ids, all from this angle."""
+
+    angle_id: str
+    title: str
+    coverage: Coverage
+    takeaway: str  # empty when no model wrote one (no facts, or the model failed)
+    fact_ids: list[str]  # the facts the takeaway rests on; the writer cites these
+    inferences: list[NoteInference]
+    gaps: list[str]  # open key questions first, then what the note says is missing
+    by: Literal["model", "code"]  # "code": a fixed note (no facts, no model, or the model failed)
+
+
 class ResearchTask(TypedDict):
     """What one parallel copy of the research stage gets (sent with LangGraph's `Send`)."""
 
@@ -85,7 +105,7 @@ class JobState(TypedDict):
     gap_round: NotRequired[list[str]]  # angle ids to research again now (empty: no gap round)
     gap_round_used: NotRequired[bool]
     open_gaps: NotRequired[list[str]]  # angles still not answered after the gap round
-    notes: NotRequired[dict[str, str]]  # angle id -> angle note
+    notes: NotRequired[dict[str, AngleNote]]  # angle id -> angle note
     report: NotRequired[str]
     verify: NotRequired[VerifyResult]
     rewrite: NotRequired[bool]  # verify asked for the one rewrite

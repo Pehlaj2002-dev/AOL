@@ -11,7 +11,16 @@ from datetime import date
 from typing import Any
 
 from aol.config import get_settings
-from aol.core.job import COVERAGE_VALUES, AngleResult, CoverageRating, JobState, ResearchTask, VerifyResult
+from aol.core.job import (
+    COVERAGE_VALUES,
+    AngleNote,
+    AngleResult,
+    CoverageRating,
+    JobState,
+    ResearchTask,
+    VerifyResult,
+)
+from aol.core.notes import fixed_note, write_note
 from aol.core.planner import make_plan
 from aol.core.research import Progress, Researcher
 from aol.core.slots import (
@@ -57,6 +66,20 @@ def placeholder_plan(request: JobRequest, version: int, edits: str = "") -> Plan
             "assumptions": [] if request.human_in_loop else ["ran on the planner's defaults (no HITL)"],
             "planning_notes": notes,
         }
+    )
+
+
+def placeholder_note(angle_id: str, result: AngleResult) -> AngleNote:
+    """A note with no model behind it, shaped like the real one, so the graph runs without Ollama."""
+    return AngleNote(
+        angle_id=angle_id,
+        title=angle_id,
+        coverage=result["coverage"],
+        takeaway=PLACEHOLDER,
+        fact_ids=list(result["fact_ids"]),
+        inferences=[],
+        gaps=list(result.get("open_questions", [])),
+        by="code",
     )
 
 
@@ -189,8 +212,43 @@ class Stages:
         return ratings, flags
 
     async def angle_notes(self, state: JobState) -> dict[str, Any]:
-        """Day 6: per angle, takeaway, cited facts, inferences, gaps."""
-        return {"notes": dict.fromkeys(state.get("angles", {}), PLACEHOLDER)}
+        """Per angle: takeaway, cited facts, inferences, gaps (core/notes.py). Facts come back through the
+        `read_facts` tool. Never fails the job: a broken read or model call gives a fixed note and a flag.
+        Placeholder without models and tools."""
+        angles = state.get("angles", {})
+        plan = state.get("plan")
+        if self.models is None or self.tools is None or plan is None:
+            return {"notes": {i: placeholder_note(i, a) for i, a in angles.items()}}
+        briefs = {sa.id: sa for sa in Plan.model_validate(plan).subagents}
+        models, tools = self.models, self.tools
+
+        async def note_for(angle_id: str) -> tuple[AngleNote | None, list[str]]:
+            brief, result = briefs.get(angle_id), angles[angle_id]
+            if brief is None:
+                return None, [f"angle notes: {angle_id} is not in the plan"]
+            if not result["fact_ids"]:
+                return fixed_note(brief, result, []), []
+            read = await tools.call("read_facts", {"fact_ids": result["fact_ids"]})
+            if read.status is not ToolStatus.OK or not read.data:
+                flag = f"angle notes: {angle_id}: facts unreadable: {read.error or read.status.value}"
+                return fixed_note(brief, result, result["fact_ids"]), [flag]
+            async with self._angle_slots or asyncio.Semaphore(1):
+                return await write_note(models, brief, result, read.data["facts"])
+
+        notes: dict[str, AngleNote] = {}
+        flags: list[str] = []
+        for angle_id, (note, note_flags) in zip(
+            angles, await asyncio.gather(*(note_for(i) for i in angles)), strict=True
+        ):
+            flags += note_flags
+            if note is not None:
+                notes[angle_id] = note
+                if self.progress is not None:
+                    self.progress(
+                        f"{angle_id}: note: {len(note['fact_ids'])} facts cited, "
+                        f"{len(note['inferences'])} inferences, {len(note['gaps'])} gaps"
+                    )
+        return {"notes": notes, "flags": flags}
 
     async def write(self, state: JobState) -> dict[str, Any]:
         """Day 7: the writer, from angle notes only."""

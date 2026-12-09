@@ -226,3 +226,17 @@ def test_aol_run_streams_every_stage_without_a_database(monkeypatch: pytest.Monk
     for stage in ("fill_slots", "plan", "research", "coverage", "write", "verify", "save"):
         assert f"▶ {stage}" in result.output
     assert "status: done" in result.output
+
+
+def test_aol_run_exits_1_when_the_job_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    @contextlib.asynccontextmanager
+    async def no_tools(depth: str) -> AsyncIterator[None]:
+        yield None
+
+    monkeypatch.setattr(
+        cli_jobs, "Stages", lambda **_: BadPlanStages(bad=2)
+    )  # the plan fails its check twice
+    monkeypatch.setattr(cli_jobs, "open_tools", no_tools)
+    result = CliRunner().invoke(app, ["run", "What is Tavily's free plan?", "--depth", "quick"])
+    assert result.exit_code == 1, result.output
+    assert "status: failed" in result.output
