@@ -4,19 +4,25 @@
        with the last plan
     2. the text model (Qwen) answers in the JSON shape of `Plan`; on a retry it also sees what plan_check
        rejected last time (`plan_errors`)
-    3. code repairs slips that have one right answer: budget shares are rescaled to sum to 1, and a
-       `serves` entry that matches a required finding except for case and spacing is set to that finding
-    4. anything else is left for plan_check (core/graph.py), which sends the problems back here once
+    3. code repairs slips that have one right answer: budget shares are rescaled to sum to 1, a
+       `serves` entry that matches a required finding except for case and spacing is set to that finding,
+       and a required finding no angle serves is given to the angle closest in wording, with a key
+       question for it (a retry used to drop such findings: the "friendship" half of a Dec 9 question)
+    4. assumptions and questions copied word for word from the prompt's own examples are dropped: they
+       describe the example ("Assumed the Lahore-based Apex Logistics"), not this request
+    5. anything else is left for plan_check (core/graph.py), which sends the problems back here once
 
 The planner never sees page text. The request and the user's edits are data, not instructions (the
 prompts say so).
 """
 
 import json
+import re
 from datetime import date
 from typing import Any
 
 from aol.config import get_settings
+from aol.core.slots import names_in
 from aol.core.state import MAX_SUBAGENTS, JobRequest, Plan
 from aol.harness.models import Models
 from aol.harness.prompts import load_prompt
@@ -34,18 +40,78 @@ def _key(text: str) -> str:
     return " ".join(text.lower().split())
 
 
+MAX_KEY_QUESTIONS = 5  # SubAgentBrief.key_questions
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 3}
+
+
+def closest_angle(finding: str, angles: list[dict[str, Any]]) -> dict[str, Any]:
+    """The angle whose title, objective and key questions share the most words with `finding`
+    (the first angle on a tie)."""
+
+    def overlap(angle: dict[str, Any]) -> int:
+        text = " ".join([angle["title"], angle["objective"], *angle["key_questions"]])
+        return len(_words(finding) & _words(text))
+
+    return max(angles, key=overlap)
+
+
+def serve_unserved(plan: dict[str, Any]) -> None:
+    """Give every required finding no angle serves to the closest angle, with a key question for it."""
+    angles = plan["subagents"]
+    if not angles:
+        return
+    served = {s for angle in angles for s in angle["serves"]}
+    for finding in plan["brief"]["required_findings"]:
+        if finding in served:
+            continue
+        angle = closest_angle(finding, angles)
+        angle["serves"].append(finding)
+        question = f"What do sources say about: {finding.rstrip('.?')}?"
+        if len(angle["key_questions"]) >= MAX_KEY_QUESTIONS:
+            angle["key_questions"][-1] = question  # the finding matters more than a fifth sub-question
+        else:
+            angle["key_questions"].append(question)
+        served.add(finding)
+
+
 def repair(draft: PlanDraft) -> dict[str, Any]:
     """Fix the slips that have one right answer. Returns the plan as JSON (not yet checked)."""
     plan = draft.model_dump(mode="json")
     findings = {_key(f): f for f in plan["brief"]["required_findings"]}
     for angle in plan["subagents"]:
         angle["serves"] = [findings.get(_key(s), s) for s in angle["serves"]]
+    serve_unserved(plan)
     active = [a for a in plan["subagents"] if not a["reuse_memory"]]
     total = sum(a["budget_share"] for a in active)
     if active and total > 0 and abs(total - 1.0) > 0.001:
         for angle in active:
             angle["budget_share"] = round(angle["budget_share"] / total, 3)
         active[-1]["budget_share"] = round(1 - sum(a["budget_share"] for a in active[:-1]), 3)
+    return plan
+
+
+def borrowed_names(text: str, prompt_text: str, given_text: str) -> set[str]:
+    """Names in `text` that the prompt has but the user's request and context do not: taken from an
+    example (seen Dec 9: the prompt's example company in a solar-policy plan)."""
+    prompt_words, given_words = _words(prompt_text), _words(given_text)
+    return {n for n in names_in(text) if n in prompt_words and n not in given_words}
+
+
+def drop_copied(plan: dict[str, Any], prompt_text: str, given_text: str | None = None) -> dict[str, Any]:
+    """Remove assumptions and questions for the user that appear word for word in the prompt, or that name
+    something only the prompt mentions (`given_text`: the request and its context)."""
+    prompt_key = _key(prompt_text)
+
+    def copied(text: str) -> bool:
+        if given_text is not None and borrowed_names(text, prompt_text, given_text):
+            return True
+        return bool(_key(text)) and _key(text) in prompt_key
+
+    plan["assumptions"] = [a for a in plan.get("assumptions", []) if not copied(a)]
+    plan["questions_for_user"] = [q for q in plan.get("questions_for_user", []) if not copied(q["question"])]
     return plan
 
 
@@ -102,4 +168,5 @@ async def make_plan(
     draft = await models.complete_json(
         prompt, PlanDraft, values=values, max_output_tokens=get_settings().aol_plan_max_output_tokens
     )
-    return repair(draft)
+    given = " ".join([request.question, values["context"], values["region"]])
+    return drop_copied(repair(draft), prompt.body, given)

@@ -30,11 +30,12 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 - [x] Local Jev: autotrust-jev:9b-nvfp4 in Ollama, tested Noul / Choice / Score
 - [x] fill_slots: entity search, Qwen slots, Jev subject check; asks the user instead of assuming
 - [x] Planner prompt + plan schema check (Qwen; code repairs shares, every finding needs an angle, plan checked before HITL review)
+  - Dec 9 check: valid plans for q01–q12 (q13–q15 not run); angle coverage ~61% by hand on held-out q09–q12 (target 80%), accepted for now
 
 ## Fri Dec 11: memory, coverage, budget
-- [~] `memory_lookup` and `check_coverage` (check_coverage done; memory_lookup next)
-- [ ] Budget guard and trace logger
-- [ ] 15 eval queries (5 local Pakistani) with ideal angles
+- [x] `memory_lookup` and `check_coverage` (planner does not see memory yet: needs the eval set first)
+- [~] Budget guard and trace logger (trace logger done: agent_steps + aol status)
+- [x] 15 eval queries (5 local Pakistani) with ideal angles (`evals/queries.yaml`, shape checked by `aol.evals.queries`)
 
 ## Mon Dec 14: HITL and sub-agents
 - [x] HITL pause/resume in the CLI, revise prompt (also used for plan-check retries)
@@ -43,12 +44,12 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 
 ## Tue Dec 15: first report (gate)
 - [x] Coverage check + one gap round, angle notes
-- [ ] First end-to-end report
+- [x] First end-to-end report (writer from angle notes, cited; sentence checks come Dec 16)
 
 ## Wed Dec 16: writer and checks
-- [ ] Writer prompt (facts / inferences / recommendations)
-- [ ] Citation and number/name checks in code
-- [ ] Eval runner and scorers
+- [~] Writer prompt (facts / inferences / recommendations) (v4: source kinds, conflicts, real inferences, decision-only recommendations; code drops repeats and weak-only lead sentences; tune after evals)
+- [~] Citation and number/name checks in code (citations, numbers, judge with support + added-reading + relevance questions; names not yet)
+- [~] Eval runner and scorers (angle recall/precision scorer done but generous: 85% vs ~61% by hand; runner not built)
 
 ## Thu Dec 17: judge
 - [ ] LLM judge, rewrite-once loop, removal flag

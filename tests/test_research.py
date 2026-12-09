@@ -13,7 +13,7 @@ from aol.core.research import AngleRun, Researcher, angle_view
 from aol.core.state import SubAgentBrief
 from aol.harness.budget import Budget
 from aol.harness.models import ModelUnavailable
-from aol.mcp_server.contracts import ToolResult, ToolStatus
+from aol.mcp_server.contracts import STOPS_JOB, ToolResult, ToolStatus
 from tests.fake_model import FakeModels
 from tests.test_graph import CONFIG, graph_with, run, start
 from tests.test_planner import plan_answer
@@ -35,11 +35,18 @@ class ScriptedTools:
     """search: two hits per query (one with the provider's saved text); fetch: ok unless the URL has
     'blocked'; extract_facts: one fact per snapshot."""
 
-    def __init__(self) -> None:
+    def __init__(self, memory: list[dict[str, Any]] | None = None, searches_left: int | None = None) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.memory = memory or []  # what memory_lookup finds
+        self.searches_left = searches_left  # None: no daily limit; else searches before it refuses
 
     async def call(self, name: str, args: dict[str, Any]) -> ToolResult:
         self.calls.append((name, args))
+        if name == "search" and self.searches_left is not None:
+            if self.searches_left <= 0:
+                return ToolResult(status=ToolStatus.REFUSED, error="daily search limit reached",
+                                  data={STOPS_JOB: True})  # fmt: skip
+            self.searches_left -= 1
         if name == "search":
             slug = args["query"].replace(" ", "-").lower()
             hits = [
@@ -61,6 +68,8 @@ class ScriptedTools:
             return ToolResult(
                 status=ToolStatus.OK, data={"facts": [{"id": f"f-{sid}", "fact": f"fact from {sid}"}]}
             )
+        if name == "memory_lookup":
+            return ToolResult(status=ToolStatus.OK, data={"facts": self.memory, "below_cutoff": 0})
         return ToolResult(status=ToolStatus.INVALID_INPUT, error="unknown tool")
 
     def names(self) -> list[str]:
@@ -112,7 +121,7 @@ async def test_unknown_numbers_and_repeated_queries_are_ignored() -> None:
     searches = [a["query"] for n, a in tools.calls if n == "search"]
     assert searches == ["Claude Opus 5.1 pricing", "Opus 5.1 API price", "new query"]
     # round 1 read nothing (99 is unknown); the reads after it are the no-facts policy refusing "done"
-    assert tools.names()[:3] == ["search", "search", "search"]
+    assert tools.names()[:4] == ["memory_lookup", "search", "search", "search"]
 
 
 async def test_done_with_no_facts_is_refused_while_results_are_left() -> None:
@@ -304,3 +313,28 @@ async def test_round_one_plans_with_the_share_left_after_the_reserve() -> None:
     models = FakeModels({"subagent": [step(done=True)] * 3})
     await Researcher(models, ScriptedTools()).run(task(1))  # quick: 12 pages; 20% kept for the gap round
     assert "10 pages" in models.prompts[0][1]["budget"]
+
+
+async def test_daily_limit_stops_the_angle_and_says_so() -> None:
+    tools = ScriptedTools(searches_left=0)
+    models = FakeModels({"subagent": [step(searches=["more"])] * 5})
+    result, _ = await Researcher(models, tools).run(task())
+    assert result["searches_stopped"] == "daily search limit reached"
+    assert result["summary"].endswith("stopped: searches stopped: daily search limit reached")
+    assert models.prompts == []  # nothing to read and nothing to search: no model call
+
+
+async def test_results_found_before_the_daily_limit_are_still_read() -> None:
+    tools = ScriptedTools(searches_left=1)  # the first seed query works, the second is refused
+    models = FakeModels({"subagent": [step(read=[1, 2], searches=["more"]), step(done=True, why_done="ok")]})
+    result, _ = await Researcher(models, tools).run(task())
+    assert tools.names().count("extract_facts") == 2
+    assert len(result["fact_ids"]) == 2
+    assert result["searches_stopped"] == "daily search limit reached"
+
+
+async def test_seed_searches_stay_within_the_angle_allowance() -> None:
+    tools = ScriptedTools()
+    models = FakeModels({"subagent": [step(done=True, why_done="ok")]})
+    await Researcher(models, tools).run(task(allowance={"searches": 1, "pages": 2}))
+    assert tools.names().count("search") == 1

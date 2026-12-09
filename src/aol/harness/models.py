@@ -13,10 +13,12 @@ page cannot close it (ADR 0007), cut to `AOL_EXTRACT_MAX_INPUT_TOKENS`; output i
 `AOL_MAX_OUTPUT_TOKENS`; the context window is sized to the prompt; and the call is traced (FR12).
 """
 
+import contextvars
 import json
 import secrets
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import TracebackType
 from typing import Any, Literal, Protocol, Self, TypeVar
 
@@ -24,6 +26,7 @@ import httpx
 from pydantic import BaseModel, ValidationError, create_model
 
 from aol.config import Settings, get_settings
+from aol.harness.model_lock import ModelBusy, ModelLock
 from aol.harness.prompts import Prompt, load_prompt
 from aol.harness.tracing import Tracer
 from aol.mcp_server.untrusted import strip_invisible
@@ -36,6 +39,11 @@ MAX_CONTEXT = 32768  # qwen3:8b handles 40K; more context also means more memory
 CONTEXT_MARGIN = 512
 CUT_MARKER = "\n[… page text cut here to fit the model …]"
 SCORE_LEVELS = 6  # Jev's Score questions always have levels 0-5
+WAIT_NOTE_S = 5.0  # a longer wait for the model lock is shown in the trace
+EMBED_DIMS = 1024  # qwen3-embedding:0.6b; fact_embeddings.embedding is vector(1024)
+# qwen3-embedding works best with an instruction on the query side only; saved facts are embedded as they are
+EMBED_QUERY_INSTRUCTION = "Instruct: Given a research question, retrieve facts that help answer it\nQuery: "
+EmbedKind = Literal["query", "document"]
 
 
 class ModelError(Exception):
@@ -140,6 +148,8 @@ class Models(Protocol):
 
     async def decide(self, state: str, questions: dict[str, Question]) -> dict[str, Decision]: ...
 
+    async def embed(self, texts: list[str], kind: EmbedKind = "document") -> list[list[float]]: ...
+
 
 @dataclass
 class ModelCall:
@@ -176,11 +186,27 @@ def fence(body: str, untrusted: dict[str, str], max_tokens: int) -> str:
     return text
 
 
-def context_size(prompt_chars: int, max_output_tokens: int) -> int:
-    """Ollama's `num_ctx` for this call: room for the prompt and the answer, in steps of 2048."""
+def context_size(prompt_chars: int, max_output_tokens: int, floor: int = MIN_CONTEXT) -> int:
+    """Ollama's `num_ctx` for this call: room for the prompt and the answer, in steps of 2048, at least
+    `floor` (AOL_NUM_CTX). Ollama reloads a model whenever num_ctx changes (1-5 s each time, measured
+    Dec 9), so one fixed size that fits most calls avoids reloads; only a larger call asks for more."""
     needed = prompt_chars // CHARS_PER_TOKEN + max_output_tokens + CONTEXT_MARGIN
     rounded = -(-needed // 2048) * 2048
-    return max(MIN_CONTEXT, min(MAX_CONTEXT, rounded))
+    return max(MIN_CONTEXT, floor, min(MAX_CONTEXT, rounded))
+
+
+# Seconds the current call waited for the model lock. Each asyncio task has its own copy, so parallel angles
+# do not mix their waits.
+_WAITED: contextvars.ContextVar[float] = contextvars.ContextVar("model_lock_waited", default=0.0)
+
+OLLAMA_TIMINGS = {"load_duration": "load_ms", "prompt_eval_duration": "read_ms", "eval_duration": "write_ms"}
+
+
+def add_timings(call: ModelCall, reply: dict[str, Any]) -> None:
+    """Where a call's time went, from Ollama's reply (nanoseconds): loading the model, reading the prompt,
+    writing the answer. A long load means the model was swapped or reloaded (e.g. a new context size)."""
+    for source, name in OLLAMA_TIMINGS.items():
+        call.detail[name] = call.detail.get(name, 0) + int(reply.get(source, 0)) // 1_000_000
 
 
 def validation_message(error: ValidationError) -> str:
@@ -205,6 +231,8 @@ class ModelClient:
         self.tracer = tracer or Tracer()
         self._owns_http = http is None
         self.http = http or httpx.AsyncClient(timeout=self.settings.aol_model_timeout_s)
+        lock_file = self.settings.aol_model_lock_file
+        self.lock = ModelLock(Path(lock_file) if lock_file else None, self.settings.aol_model_wait_s)
         self.calls: list[ModelCall] = []
 
     async def __aenter__(self) -> Self:
@@ -242,6 +270,7 @@ class ModelClient:
                 reply = await self._chat(messages, schema.model_json_schema(), len(text), out_tokens)
                 call.tokens_in += int(reply.get("prompt_eval_count", 0))
                 call.tokens_out += int(reply.get("eval_count", 0))
+                add_timings(call, reply)
                 content = str(reply.get("message", {}).get("content", ""))
                 problem = (
                     "the answer was cut off at the output limit"
@@ -290,10 +319,40 @@ class ModelClient:
             "options": {
                 "temperature": 0,
                 "num_predict": out_tokens,
-                "num_ctx": context_size(prompt_chars, out_tokens),
+                "num_ctx": context_size(prompt_chars, out_tokens, s.aol_num_ctx),
             },
         }
         return await self._post("/api/chat", body, s.aol_text_model)
+
+    # ---- embedding model ----
+
+    async def embed(self, texts: list[str], kind: EmbedKind = "document") -> list[list[float]]:
+        """One vector per text (EMBED_DIMS long), from the local embedding model (memory, FR14).
+        `query` adds the retrieval instruction; `document` (a fact to save) is embedded as it is."""
+        s = self.settings
+        inputs = [EMBED_QUERY_INSTRUCTION + t if kind == "query" else t for t in texts]
+        call = ModelCall(name="embed", model=s.aol_embed_model, status="ok", detail={"texts": len(texts)})
+        started = time.perf_counter()
+        try:
+            body = {"model": s.aol_embed_model, "input": inputs, "keep_alive": s.aol_model_keep_alive}
+            data = await self._post("/api/embed", body, s.aol_embed_model)
+            call.tokens_in = int(data.get("prompt_eval_count", 0))
+            vectors = data.get("embeddings")
+            if (
+                not isinstance(vectors, list)
+                or len(vectors) != len(texts)
+                or any(not isinstance(v, list) or len(v) != EMBED_DIMS for v in vectors)
+            ):
+                call.status = "invalid"
+                raise ModelOutputInvalid(
+                    f"{s.aol_embed_model}: expected {len(texts)} vectors of {EMBED_DIMS} numbers"
+                )
+            return [[float(x) for x in v] for v in vectors]
+        except ModelUnavailable:
+            call.status = "unavailable"
+            raise
+        finally:
+            self._record(call, started)
 
     # ---- decision model ----
 
@@ -378,6 +437,17 @@ class ModelClient:
     # ---- transport ----
 
     async def _post(self, path: str, body: dict[str, Any], model: str) -> dict[str, Any]:
+        """Send one request once this machine's model lock is free; the timeout counts from the send."""
+        try:
+            async with self.lock.hold() as waited_s:
+                _WAITED.set(_WAITED.get() + waited_s)
+                if waited_s >= WAIT_NOTE_S:
+                    self.tracer.check("model lock", f"waited {waited_s:.0f} s for another model call")
+                return await self._send(path, body, model)
+        except ModelBusy as exc:
+            raise ModelUnavailable(str(exc)) from None
+
+    async def _send(self, path: str, body: dict[str, Any], model: str) -> dict[str, Any]:
         url = self.settings.ollama_url.rstrip("/") + path
         try:
             response = await self.http.post(url, json=body)
@@ -398,6 +468,10 @@ class ModelClient:
 
     def _record(self, call: ModelCall, started: float) -> None:
         call.ms = int((time.perf_counter() - started) * 1000)
+        waited = _WAITED.get()
+        if waited >= 0.001:
+            call.detail["wait_ms"] = int(waited * 1000)  # part of `ms` spent waiting, not working
+        _WAITED.set(0.0)
         self.calls.append(call)
         self.tracer.model_call(
             call.name, call.model, call.status, call.tokens_in, call.tokens_out, call.ms, call.detail

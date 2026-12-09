@@ -39,7 +39,7 @@ from aol.config import Settings, get_settings
 from aol.harness.budget import MAX_PARALLEL_CALLS, Budget, BudgetExceeded
 from aol.harness.tracing import Tracer
 from aol.harness.usage import UsageLog, over_limit
-from aol.mcp_server.contracts import ToolResult, ToolStatus
+from aol.mcp_server.contracts import STOPS_JOB, ToolResult, ToolStatus
 
 # per attempt; extract_facts waits on the local model, which may first have to load (Ollama swaps models)
 TIMEOUTS_S: dict[str, float] = {
@@ -47,6 +47,8 @@ TIMEOUTS_S: dict[str, float] = {
     "fetch": 60.0,
     "extract_facts": 400.0,
     "check_coverage": 300.0,
+    "memory_lookup": 120.0,  # the embedding model may first have to load
+    "verify_sentences": 900.0,  # several judge calls, one at a time on the local model
 }
 DEFAULT_TIMEOUT_S = 60.0
 RETRIES = 1  # extra attempts after a timeout or a broken connection
@@ -181,11 +183,11 @@ class ToolRegistry:
         except Exception as exc:  # the log cannot be read: fail closed, so free search credits are not burnt
             unreadable = f"usage log unreadable ({type(exc).__name__}); searches stop until it is back"
             self.tracer.check("search limit", unreadable)
-            return _refused(unreadable)
+            return _refused(unreadable, **{STOPS_JOB: True})
         over = over_limit(used, self.settings, searches=1)
         if over:
             self.tracer.check("search limit", over)
-            return _refused(over)
+            return _refused(over, **{STOPS_JOB: True})
         return None
 
     async def _record_usage(self, name: str, result: ToolResult) -> None:

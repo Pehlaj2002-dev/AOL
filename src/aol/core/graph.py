@@ -11,6 +11,7 @@ one rewrite (FR10), > 20% removed or a failed brief check flags the report (FR11
 job's status (FR2). With a checkpointer, state is saved after every stage, so a crashed job resumes (FR13).
 """
 
+from datetime import UTC, datetime
 from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -32,6 +33,7 @@ from aol.core.job import (
 from aol.core.jobs import JobStore
 from aol.core.nodes import Stages
 from aol.core.state import JobRequest, Plan
+from aol.harness.budget import round_allowances
 
 NODES = (
     "fill_slots",
@@ -76,6 +78,9 @@ def research_tasks(state: JobState, angle_ids: list[str] | None, round_: int) ->
     """One `Send` per angle: LangGraph runs these research copies in parallel."""
     plan = Plan.model_validate(state.get("plan"))
     done = state.get("angles", {})
+    sent = [a for a in plan.subagents if (angle_ids is None or a.id in angle_ids) and not a.reuse_memory]
+    depth = str(state["request"].get("depth", "standard"))
+    allowances = round_allowances(depth, {a.id: a.budget_share for a in sent}, round_)  # type: ignore[arg-type]
     return [
         Send(
             "research",
@@ -91,6 +96,8 @@ def research_tasks(state: JobState, angle_ids: list[str] | None, round_: int) ->
                 open_questions=list(done[angle.id].get("open_questions", []))
                 if round_ > 1 and angle.id in done
                 else [],
+                started_at=state.get("started_at", ""),
+                allowance=allowances.get(angle.id, {"searches": 0, "pages": 0}),
             ),
         )
         for angle in plan.subagents
@@ -114,7 +121,8 @@ def build_graph(
 
     async def fill_slots(state: JobState) -> dict[str, Any]:
         await mark(state, "planning")
-        return {**await s.fill_slots(state), "status": "planning"}
+        started = state.get("started_at") or datetime.now(UTC).isoformat()
+        return {**await s.fill_slots(state), "status": "planning", "started_at": started}
 
     async def plan(state: JobState) -> dict[str, Any]:
         await mark(state, "planning")
@@ -149,6 +157,18 @@ def build_graph(
         angles = state.get("angles", {})
         rated = {i: AngleResult(**{**angles[i], **r}) for i, r in ratings.items() if i in angles}
         gaps = [i for i, r in ratings.items() if r["coverage"] in NEEDS_GAP_ROUND]
+        stopped = next((a["searches_stopped"] for a in angles.values() if a.get("searches_stopped")), None)
+        if stopped:
+            # No search works for the rest of the job: a gap round could only repeat the refusal.
+            if not any(a["fact_ids"] for a in angles.values()):
+                return {
+                    "angles": rated,
+                    "gap_round": [],
+                    "flags": flags,
+                    "error": f"no searches left: {stopped}",
+                }
+            flags = [*flags, f"searches stopped before research finished: {stopped}"]
+            return {"angles": rated, "gap_round": [], "open_gaps": gaps, "flags": flags}
         if gaps and not state.get("gap_round_used", False):
             return {
                 "angles": rated,
@@ -172,13 +192,16 @@ def build_graph(
         result = await s.check_sentences(state)
         used = state.get("rewrite_used", False)
         rewrite = result["needs_rewrite"] and not used
-        flags = (
-            []
-            if result["removed_share"] <= MAX_REMOVED_SHARE
-            else [f"{result['removed_share']:.0%} of sentences removed (more than {MAX_REMOVED_SHARE:.0%})"]
-        )
+        flags = list(result.get("flags", []))
+        share = result["removed_share"]
+        if share > MAX_REMOVED_SHARE:
+            flags.append(f"{share:.0%} of sentences removed (more than {MAX_REMOVED_SHARE:.0%})")
+        update: dict[str, Any] = {}
+        if "report" in result and "report_parts" in result:
+            update = {"report": result["report"], "report_parts": result["report_parts"]}
         return {
-            "verify": result,
+            **update,
+            "verify": {"needs_rewrite": result["needs_rewrite"], "removed_share": share},
             "rewrite": rewrite,
             "rewrite_used": used or rewrite,
             "flags": flags,
@@ -215,7 +238,12 @@ def build_graph(
             return "hitl_confirm"
         return research_tasks(state, None, round_=1)
 
+    def after_fill_slots(state: JobState) -> str:
+        return "fail" if state.get("error") else "plan"
+
     def after_coverage(state: JobState) -> str | list[Send]:
+        if state.get("error"):
+            return "fail"
         gaps = state.get("gap_round", [])
         return research_tasks(state, gaps, round_=2) if gaps else "angle_notes"
 
@@ -237,12 +265,12 @@ def build_graph(
     graph.add_node("fail", fail)
 
     graph.add_edge(START, "fill_slots")
-    graph.add_edge("fill_slots", "plan")
+    graph.add_conditional_edges("fill_slots", after_fill_slots, ["fail", "plan"])
     graph.add_edge("plan", "plan_check")
     graph.add_conditional_edges("hitl_confirm", after_hitl, ["plan", "research"])
     graph.add_conditional_edges("plan_check", after_plan_check, ["fail", "plan", "hitl_confirm", "research"])
     graph.add_edge("research", "coverage")
-    graph.add_conditional_edges("coverage", after_coverage, ["research", "angle_notes"])
+    graph.add_conditional_edges("coverage", after_coverage, ["fail", "research", "angle_notes"])
     graph.add_edge("angle_notes", "write")
     graph.add_edge("write", "verify")
     graph.add_conditional_edges("verify", after_verify, ["write", "brief_check"])

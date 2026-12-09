@@ -24,6 +24,9 @@ from aol.harness.prompts import load_prompt
 from aol.mcp_server.contracts import ExtractedFact, ToolResult, ToolStatus
 from aol.mcp_server.quotes import find_quote
 from aol.mcp_server.store import NewFact, PageStore, StoredSnapshot, StoreError
+from aol.mcp_server.tools.memory import embed_facts
+from aol.mcp_server.tools.passages import relevant_text
+from aol.mcp_server.tools.sources import label_source
 from aol.mcp_server.untrusted import guard_for_agent
 
 MAX_FACTS = 12  # per page; more than this is usually the model copying the page
@@ -165,6 +168,11 @@ async def extract_facts(
             started,
         )
 
+    budget_chars = get_settings().aol_extract_passage_tokens * CHARS_PER_TOKEN
+    try:
+        page_text = await relevant_text(models, snapshot.text, question, budget_chars)
+    except ModelError:
+        page_text = snapshot.text  # the plain cut in `fence` still applies
     try:
         answer = await models.complete_json(
             load_prompt("extract_facts"),
@@ -176,7 +184,7 @@ async def extract_facts(
                 "caution": CAUTION if snapshot.injection_flags else "",
                 "known": known_block(known or []),
             },
-            untrusted={"page_text": snapshot.text},
+            untrusted={"page_text": page_text},
         )
     except ModelError as exc:
         return _fail(ToolStatus.ERROR, f"model: {exc}", started)
@@ -186,6 +194,9 @@ async def extract_facts(
         ids = await store.save_facts(kept) if kept else []
     except StoreError as exc:
         return _fail(ToolStatus.ERROR, str(exc), started)
+
+    source_kind = await label_source(store, models, snapshot) if kept else None
+    memory_error = await embed_facts(store, models, {i: f.statement for i, f in zip(ids, kept, strict=True)})
 
     max_chars = get_settings().aol_extract_max_input_tokens * CHARS_PER_TOKEN
     data: dict[str, Any] = {
@@ -197,6 +208,9 @@ async def extract_facts(
         ],
         "rejected": rejected,
         "injection_flags": snapshot.injection_flags,
-        "cut": len(snapshot.text) > max_chars,
+        "cut": len(page_text) < len(snapshot.text) or len(page_text) > max_chars,
+        "source_kind": source_kind,
     }
+    if memory_error:
+        data["memory_error"] = memory_error
     return ToolResult(status=ToolStatus.OK, data=data, latency_ms=int((time.perf_counter() - started) * 1000))

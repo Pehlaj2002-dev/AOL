@@ -11,11 +11,21 @@ from datetime import date
 from typing import Any
 
 from aol.config import get_settings
-from aol.core.job import COVERAGE_VALUES, AngleResult, CoverageRating, JobState, ResearchTask, VerifyResult
+from aol.core.job import (
+    COVERAGE_VALUES,
+    AngleNote,
+    AngleResult,
+    CoverageRating,
+    JobState,
+    ResearchTask,
+    VerifyResult,
+)
+from aol.core.notes import fixed_note, write_note
 from aol.core.planner import make_plan
 from aol.core.research import Progress, Researcher
 from aol.core.slots import (
     HoldsReserve,
+    SearchesStopped,
     Tools,
     check_subject,
     merge_questions,
@@ -24,6 +34,16 @@ from aol.core.slots import (
     search_matches,
 )
 from aol.core.state import MAX_SUBAGENTS, JobRequest, Plan
+from aol.core.writer import (
+    MAX_FACTS,
+    ReportParts,
+    WriterInput,
+    checked_sentences,
+    cited_fact_ids,
+    drop_sentences,
+    render,
+    write_report,
+)
 from aol.harness.models import ModelError, Models
 from aol.mcp_server.contracts import ToolStatus
 
@@ -60,6 +80,20 @@ def placeholder_plan(request: JobRequest, version: int, edits: str = "") -> Plan
     )
 
 
+def placeholder_note(angle_id: str, result: AngleResult) -> AngleNote:
+    """A note with no model behind it, shaped like the real one, so the graph runs without Ollama."""
+    return AngleNote(
+        angle_id=angle_id,
+        title=angle_id,
+        coverage=result["coverage"],
+        takeaway=PLACEHOLDER,
+        fact_ids=list(result["fact_ids"]),
+        inferences=[],
+        gaps=list(result.get("open_questions", [])),
+        by="code",
+    )
+
+
 class Stages:
     """The research stages. Without `models` (tests, no Ollama), fill_slots and the planner are placeholders
     too; without `tools`, fill_slots skips its search."""
@@ -79,14 +113,18 @@ class Stages:
 
     async def fill_slots(self, state: JobState) -> dict[str, Any]:
         """core/slots.py: one quick search for entity matches, then Qwen fills subject, goal and scope.
-        Never fails the job: what goes wrong becomes a flag and the planner gets less context."""
+        What goes wrong becomes a flag and the planner gets less context, except the daily search limit:
+        with no searches left research cannot run, so the job fails here, before planning."""
         if self.models is None:
             return {}
         request = JobRequest.model_validate(state["request"])
         flags: list[str] = []
         matches: list[dict[str, str]] = []
         if self.tools is not None:
-            matches, flag = await search_matches(self.tools, request.question)
+            try:
+                matches, flag = await search_matches(self.tools, request.question)
+            except SearchesStopped as exc:
+                return {"error": f"no searches left: {exc}"}
             flags += [flag] if flag else []
         try:
             slots = await read_slots(self.models, request, matches, date.today())
@@ -189,19 +227,126 @@ class Stages:
         return ratings, flags
 
     async def angle_notes(self, state: JobState) -> dict[str, Any]:
-        """Day 6: per angle, takeaway, cited facts, inferences, gaps."""
-        return {"notes": dict.fromkeys(state.get("angles", {}), PLACEHOLDER)}
+        """Per angle: takeaway, cited facts, inferences, gaps (core/notes.py). Facts come back through the
+        `read_facts` tool. Never fails the job: a broken read or model call gives a fixed note and a flag.
+        Placeholder without models and tools."""
+        angles = state.get("angles", {})
+        plan = state.get("plan")
+        if self.models is None or self.tools is None or plan is None:
+            return {"notes": {i: placeholder_note(i, a) for i, a in angles.items()}}
+        briefs = {sa.id: sa for sa in Plan.model_validate(plan).subagents}
+        models, tools = self.models, self.tools
+
+        async def note_for(angle_id: str) -> tuple[AngleNote | None, list[str]]:
+            brief, result = briefs.get(angle_id), angles[angle_id]
+            if brief is None:
+                return None, [f"angle notes: {angle_id} is not in the plan"]
+            if not result["fact_ids"]:
+                return fixed_note(brief, result, []), []
+            read = await tools.call("read_facts", {"fact_ids": result["fact_ids"]})
+            if read.status is not ToolStatus.OK or not read.data:
+                flag = f"angle notes: {angle_id}: facts unreadable: {read.error or read.status.value}"
+                return fixed_note(brief, result, result["fact_ids"]), [flag]
+            async with self._angle_slots or asyncio.Semaphore(1):
+                return await write_note(models, brief, result, read.data["facts"])
+
+        notes: dict[str, AngleNote] = {}
+        flags: list[str] = []
+        for angle_id, (note, note_flags) in zip(
+            angles, await asyncio.gather(*(note_for(i) for i in angles)), strict=True
+        ):
+            flags += note_flags
+            if note is not None:
+                notes[angle_id] = note
+                if self.progress is not None:
+                    self.progress(
+                        f"{angle_id}: note: {len(note['fact_ids'])} facts cited, "
+                        f"{len(note['inferences'])} inferences, {len(note['gaps'])} gaps"
+                    )
+        return {"notes": notes, "flags": flags}
 
     async def write(self, state: JobState) -> dict[str, Any]:
-        """Day 7: the writer, from angle notes only."""
-        angles = len(state.get("notes", {}))
-        return {
-            "report": f"Report {PLACEHOLDER}: {angles} angle(s) researched; real stages arrive Dec 10-17."
-        }
+        """The writer (core/writer.py), from the angle notes only (FR9). Facts come back through `read_facts`.
+        Never fails the job: unreadable facts or a model failure give a report from the notes and a flag.
+        Placeholder without models and tools."""
+        notes = state.get("notes", {})
+        plan_json = state.get("plan")
+        if self.models is None or self.tools is None or plan_json is None:
+            return {"report": f"Report {PLACEHOLDER}: {len(notes)} angle(s) researched."}
+        plan = Plan.model_validate(plan_json)
+        request = JobRequest.model_validate(state["request"])
+        flags: list[str] = []
+        facts: list[dict[str, Any]] = []
+        fact_ids = cited_fact_ids(notes)[:MAX_FACTS]
+        if fact_ids:
+            read = await self.tools.call("read_facts", {"fact_ids": fact_ids, "with_quotes": True})
+            if read.status is ToolStatus.OK and read.data:
+                facts = list(read.data["facts"])
+            else:
+                flags.append(f"writer: facts unreadable: {read.error or read.status.value}")
+        given = WriterInput(
+            goal=plan.brief.goal,
+            subject=plan.brief.subject,
+            synthesis_questions=plan.synthesis_questions,
+            assumptions=[] if request.human_in_loop else plan.assumptions,
+            notes=notes,
+            facts=facts,
+            report_format=request.report_format,
+            max_output_tokens=get_settings().aol_writer_max_output_tokens,
+        )
+        report, parts, write_flags = await write_report(self.models, given)
+        return {"report": report, "report_parts": parts.to_json(), "flags": flags + write_flags}
 
     async def check_sentences(self, state: JobState) -> VerifyResult:
-        """Day 7-8: citations and numbers/names in code, Jev judge for unclear sentences."""
-        return VerifyResult(needs_rewrite=False, removed_share=0.0)
+        """Every factual sentence and inference is checked against the quotes it cites (`verify_sentences`:
+        citations and numbers in code, then the judge). Failing sentences are removed, listed in the report
+        with why, and the report is rendered again. Recommendations are advice and are not checked.
+        A broken check keeps the report as written, marked not verified, with a flag."""
+        data = state.get("report_parts")
+        if self.tools is None or not data:
+            return VerifyResult(needs_rewrite=False, removed_share=0.0)
+        parts = ReportParts.from_json(data)
+        sentences = checked_sentences(parts)
+        if not sentences:
+            return VerifyResult(needs_rewrite=False, removed_share=0.0)
+        payload = [
+            {"id": i, "text": s.text, "fact_ids": s.fact_ids, "kind": k} for i, (s, k) in sentences.items()
+        ]
+        args: dict[str, Any] = {"sentences": payload}
+        if state.get("plan"):
+            brief = Plan.model_validate(state["plan"]).brief
+            args |= {"goal": brief.goal, "subject": brief.subject}
+        result = await self.tools.call("verify_sentences", args)
+        if result.status is not ToolStatus.OK:
+            flag = f"verify: sentences not checked: {result.error or result.status.value}"
+            return VerifyResult(needs_rewrite=False, removed_share=0.0, flags=[flag])
+        verdicts = {str(r["id"]): r for r in result.data["results"]}
+        removed = {i for i, r in verdicts.items() if r["verdict"] != "kept"}
+        parts = drop_sentences(parts, sentences, removed, verdicts)
+        parts.verified = bool(result.data.get("judged", True))
+        flags = (
+            [] if parts.verified else ["verify: the judge was down; only citations and numbers were checked"]
+        )
+        facts = await self._facts_for(parts)
+        request = JobRequest.model_validate(state["request"])
+        if self.progress is not None:
+            self.progress(f"verify: {len(sentences) - len(removed)} of {len(sentences)} sentences kept")
+        return VerifyResult(
+            needs_rewrite=False,
+            removed_share=len(removed) / len(sentences),
+            report=render(parts, facts, request.report_format),
+            report_parts=parts.to_json(),
+            flags=flags,
+        )
+
+    async def _facts_for(self, parts: ReportParts) -> dict[str, dict[str, Any]]:
+        """The cited facts with their quotes, for rendering (empty if they cannot be read)."""
+        if self.tools is None or not (fact_ids := parts.fact_ids()):
+            return {}
+        read = await self.tools.call("read_facts", {"fact_ids": fact_ids, "with_quotes": True})
+        if read.status is not ToolStatus.OK or not read.data:
+            return {}
+        return {str(f["id"]): f for f in read.data["facts"]}
 
     async def brief_served(self, state: JobState) -> bool:
         """Day 8: Jev (Score) checks the report serves the goal."""

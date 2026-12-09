@@ -2,16 +2,17 @@
 
 import asyncio
 import json
+from pathlib import Path
 from typing import Annotated
 
 import typer
 from pydantic import ValidationError
 from rich.console import Console
 
-from aol.cli.jobs import resume_job, run_job, show_status
+from aol.cli.jobs import export_report, resume_job, run_job, show_status
 from aol.cli.options import DepthChoice, FormatChoice
 from aol.cli.tools import tool_app
-from aol.core.state import JobRequest
+from aol.core.state import JobRequest, ReportFormat
 
 app = typer.Typer(help="AOL: agentic deep research with verified citations.", no_args_is_help=True)
 app.add_typer(tool_app, name="tool")
@@ -93,6 +94,10 @@ def run(
         FormatChoice,
         typer.Option("--format", case_sensitive=False, help="Report as markdown or plain text"),
     ] = FormatChoice.markdown,
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", help="Also save the report to this file (e.g. reports/tavily.md)"),
+    ] = None,
 ) -> None:
     """Start a research job."""
     try:
@@ -109,7 +114,7 @@ def run(
         )
     except ValidationError as exc:
         raise typer.BadParameter(validation_message(exc)) from None
-    asyncio.run(run_job(request))
+    asyncio.run(run_job(request, out=out))
 
 
 @app.command()
@@ -122,6 +127,20 @@ def resume(job_id: Annotated[str, typer.Argument(help="The job id `aol run` prin
 def status(job_id: Annotated[str, typer.Argument(help="The job id `aol run` printed")]) -> None:
     """Show a job's status and the stage it will continue from."""
     asyncio.run(show_status(job_id))
+
+
+@app.command()
+def report(
+    job_id: Annotated[str, typer.Argument(help="The job id `aol run` printed")],
+    report_format: Annotated[
+        FormatChoice | None,
+        typer.Option("--format", case_sensitive=False, help="markdown or text (default: the job's own)"),
+    ] = None,
+    out: Annotated[Path | None, typer.Option("--out", help="Save to this file instead of printing")] = None,
+) -> None:
+    """Show or save a finished job's report, in markdown or plain text."""
+    wanted: ReportFormat | None = report_format.value if report_format else None
+    asyncio.run(export_report(job_id, wanted, out))
 
 
 @app.command(name="eval")

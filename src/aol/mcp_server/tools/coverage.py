@@ -15,11 +15,11 @@ each statement goes through `guard_for_agent` first. The model sees statements a
 
 import time
 from typing import Any
-from urllib.parse import urlsplit
 
 from aol.harness.models import Choice, ModelError, Models, Noul
 from aol.mcp_server.contracts import ToolResult, ToolStatus
 from aol.mcp_server.store import PageStore, StoredFact, StoreError
+from aol.mcp_server.tools.facts import site_of
 from aol.mcp_server.untrusted import guard_for_agent
 
 MAX_FACTS_SHOWN = 40  # most recent last; an angle rarely has more
@@ -50,11 +50,6 @@ def key_question_check(question: str) -> Noul:
     )
 
 
-def _site(url: str) -> str:
-    host = urlsplit(url).hostname or url
-    return host.removeprefix("www.")
-
-
 def coverage_state(objective: str, done_when: str, key_questions: list[str], facts: list[StoredFact]) -> str:
     """The text Jev judges: the task, then the facts as `n. statement (site, date)`."""
     lines = [
@@ -68,7 +63,7 @@ def coverage_state(objective: str, done_when: str, key_questions: list[str], fac
     for n, fact in enumerate(facts[-MAX_FACTS_SHOWN:], start=1):
         statement = guard_for_agent(fact.statement, STATEMENT_CHARS)[0]
         when = f", {fact.event_date}" if fact.event_date else ""
-        lines.append(f"{n}. {statement} ({_site(fact.url)}{when})")
+        lines.append(f"{n}. {statement} ({site_of(fact.url)}{when})")
     return "\n".join(lines)
 
 

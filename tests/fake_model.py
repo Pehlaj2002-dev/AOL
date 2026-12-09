@@ -1,13 +1,25 @@
 """A fake model for stage and graph tests: scripted answers, no Ollama."""
 
+import hashlib
+import math
+import re
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from aol.harness.models import Decision, ModelOutputInvalid, Question
+from aol.harness.models import EMBED_DIMS, Decision, ModelOutputInvalid, Question
 from aol.harness.prompts import Prompt
 
 T = TypeVar("T", bound=BaseModel)
+
+
+def word_vector(text: str) -> list[float]:
+    """A unit vector of EMBED_DIMS from the text's lower-case words (offline stand-in for embeddings)."""
+    vector = [0.0] * EMBED_DIMS
+    for word in re.findall(r"[a-z0-9]+", text.lower()):
+        vector[int(hashlib.md5(word.encode()).hexdigest(), 16) % EMBED_DIMS] += 1.0
+    norm = math.sqrt(sum(x * x for x in vector)) or 1.0
+    return [x / norm for x in vector]
 
 
 class FakeModels:
@@ -24,6 +36,8 @@ class FakeModels:
         self.prompts: list[tuple[str, dict[str, str], dict[str, str]]] = []
         self.questions: list[dict[str, Question]] = []
         self.states: list[str] = []
+        self.embedded: list[tuple[str, list[str]]] = []
+        self.embed_error: Exception | None = None
 
     async def complete_json(
         self,
@@ -41,6 +55,13 @@ class FakeModels:
         if isinstance(answer, Exception):
             raise answer
         return schema.model_validate(answer)
+
+    async def embed(self, texts: list[str], kind: str = "document") -> list[list[float]]:
+        """Bag-of-words vectors: texts sharing words are similar. `embed_error` makes every call fail."""
+        self.embedded.append((kind, list(texts)))
+        if self.embed_error is not None:
+            raise self.embed_error
+        return [word_vector(text) for text in texts]
 
     async def decide(self, state: str, questions: dict[str, Question]) -> dict[str, Decision]:
         self.questions.append(questions)

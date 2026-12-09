@@ -17,6 +17,7 @@ context, and a flag says why.
 """
 
 import json
+import re
 from datetime import date
 from typing import Any, Literal, Protocol, runtime_checkable
 from urllib.parse import urlsplit
@@ -26,7 +27,7 @@ from pydantic import BaseModel, Field
 from aol.core.state import JobRequest, UserQuestion
 from aol.harness.models import Models, Noul
 from aol.harness.prompts import load_prompt
-from aol.mcp_server.contracts import ToolResult, ToolStatus
+from aol.mcp_server.contracts import ToolResult, ToolStatus, stops_job
 from aol.mcp_server.untrusted import guard_for_agent
 
 MATCHES = 5  # search results asked for
@@ -89,9 +90,16 @@ def matches_text(matches: list[dict[str, str]]) -> str:
     return "\n".join(f"- {m['title']} ({m['site']}): {m['snippet']}" for m in matches)
 
 
+class SearchesStopped(Exception):
+    """No search will work for the rest of the job (the daily search limit): research cannot run."""
+
+
 async def search_matches(tools: Tools, question: str) -> tuple[list[dict[str, str]], str | None]:
-    """One quick search on the question. Returns (matches, a flag when the search did not work)."""
+    """One quick search on the question. Returns (matches, a flag when the search did not work).
+    Raises SearchesStopped when the daily search limit refused it."""
     result = await tools.call("search", {"query": question[:MAX_QUERY_CHARS], "max_results": MATCHES})
+    if stops_job(result):
+        raise SearchesStopped(result.error or "search refused")
     if result.status is not ToolStatus.OK:
         return [], f"fill_slots: entity search {result.status.value}: {result.error}"
     return entity_matches(result), None
@@ -100,8 +108,8 @@ async def search_matches(tools: Tools, question: str) -> tuple[list[dict[str, st
 async def read_slots(
     models: Models, request: JobRequest, matches: list[dict[str, str]], today: date
 ) -> Slots:
-    """Ask the text model to fill the slots. Raises ModelError."""
-    return await models.complete_json(
+    """Ask the text model to fill the slots, then keep only the scope the user gave. Raises ModelError."""
+    slots = await models.complete_json(
         load_prompt("fill_slots"),
         Slots,
         values={
@@ -113,6 +121,45 @@ async def read_slots(
         },
         untrusted={"entity_matches": matches_text(matches)},
     )
+    return grounded(slots, request)
+
+
+# Words that say the user asked about a time. Without one (and no time_range set), the slots carry no time
+# range: a guessed one narrows the research to what the model chose, not what the user asked.
+TIME_WORDS = re.compile(
+    r"\b(\d{4}|recent(ly)?|latest|last|past|current(ly)?|now|today|this (year|month|week)|since|ago|"
+    r"upcoming)\b",
+    re.IGNORECASE,
+)
+# A capitalised word that does not start a sentence: likely a name. The first word is skipped because
+# requests start with verbs and question words ("Compare ...", "Research ...", "What ...").
+SENTENCE_NAME = re.compile(r"(?<![.!?:]\s)(?<!^)\b[A-Z][\w&-]*[A-Za-z0-9]")
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def names_in(text: str) -> set[str]:
+    """Words of likely names in `text`, lowercased, longer than 3 letters ("Research Norvale Mills" ->
+    norvale, mills)."""
+    return {w for name in SENTENCE_NAME.findall(text.strip()) for w in _words(name) if len(w) > 3}
+
+
+def grounded(slots: Slots, request: JobRequest) -> Slots:
+    """Keep only the scope the user gave (AGENTS: ask, do not assume):
+    - regions: only those named in the request (its text, its region, its context)
+    - time_range: only when the user set one or the request speaks about time
+    - subject: if the model's subject drops a name the user wrote, the user's words are the subject."""
+    said = " ".join([request.question, request.region or "", json.dumps(request.context, ensure_ascii=False)])
+    said_words = _words(said)
+    regions = [r for r in slots.regions if _words(r) and _words(r) <= said_words]
+    time_range = slots.time_range if request.time_range or TIME_WORDS.search(request.question) else None
+    subject = slots.subject
+    named = names_in(request.question) & _words(slots.subject_as_written)  # names the user gave the subject
+    if not named <= _words(slots.subject):
+        subject = slots.subject_as_written
+    return slots.model_copy(update={"regions": regions, "time_range": time_range, "subject": subject})
 
 
 def subject_check_text(request: JobRequest, slots: Slots, matches: list[dict[str, str]]) -> str:
@@ -123,21 +170,28 @@ def subject_check_text(request: JobRequest, slots: Slots, matches: list[dict[str
     )
 
 
-def subject_question(slots: Slots) -> UserQuestion:
-    """Asked when the subject is not certain. The default is what the user wrote, never our reading."""
+def subject_question(slots: Slots) -> UserQuestion | None:
+    """Asked when the subject is not certain. The default is what the user wrote, never our reading.
+    None when there is nothing else to offer: every reading is the user's own words."""
     as_written = f"{slots.subject_as_written} (as I wrote it)"
+    seen = {_key(slots.subject_as_written)}
     options = [as_written]
     for choice in [slots.subject, *slots.candidates]:
-        if choice and choice not in options and len(options) < 4:
+        if choice and _key(choice) not in seen and len(options) < 4:
+            seen.add(_key(choice))
             options.append(choice)
     if len(options) < 2:
-        options.append("Something else (I will say what)")
+        return None
     return UserQuestion(
         question=f"What exactly do you mean by '{slots.subject_as_written}'?",
         why="The search results do not clearly show what you wrote",
         options=options,
         default=as_written,
     )
+
+
+def _key(text: str) -> str:
+    return " ".join(text.lower().split()).strip(" .")
 
 
 async def check_subject(
@@ -153,7 +207,10 @@ async def check_subject(
     asks_already = slots.subject_ambiguous and slots.questions
     if asks_already:
         return slots
-    questions = [subject_question(slots), *slots.questions][:MAX_QUESTIONS]
+    question = subject_question(slots)
+    if question is None:
+        return slots  # nothing to choose between: the plan uses the user's words
+    questions = [question, *slots.questions][:MAX_QUESTIONS]
     return slots.model_copy(update={"subject_ambiguous": True, "questions": questions})
 
 
@@ -178,6 +235,8 @@ def planner_context(
     context: dict[str, Any] = dict(request.context)
     if slots:
         context["slots"] = slots
-    if matches:
+    # Matches are only for telling entities apart. When the subject is clear they only steer the plan
+    # toward one search result's framing (seen Dec 9: angles copied from a result title), so leave them out.
+    if matches and (slots is None or slots.get("subject_ambiguous")):
         context["entity_matches"] = [f"{m['title']} ({m['site']})" for m in matches]
     return context
