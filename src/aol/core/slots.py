@@ -131,7 +131,9 @@ TIME_WORDS = re.compile(
     r"upcoming)\b",
     re.IGNORECASE,
 )
-NAME = re.compile(r"\b[A-Z][\w&.-]*[A-Za-z0-9]")
+# A capitalised word that does not start a sentence: likely a name. The first word is skipped because
+# requests start with verbs and question words ("Compare ...", "Research ...", "What ...").
+SENTENCE_NAME = re.compile(r"(?<![.!?:]\s)(?<!^)\b[A-Z][\w&-]*[A-Za-z0-9]")
 
 
 def _words(text: str) -> set[str]:
@@ -139,8 +141,9 @@ def _words(text: str) -> set[str]:
 
 
 def names_in(text: str) -> set[str]:
-    """Capitalised words and acronyms (likely names), as lowercase words: "Packages Ltd" -> packages, ltd."""
-    return {w for name in NAME.findall(text) for w in _words(name)}
+    """Words of likely names in `text`, lowercased, longer than 3 letters ("Research Norvale Mills" ->
+    norvale, mills)."""
+    return {w for name in SENTENCE_NAME.findall(text.strip()) for w in _words(name) if len(w) > 3}
 
 
 def grounded(slots: Slots, request: JobRequest) -> Slots:
@@ -153,7 +156,8 @@ def grounded(slots: Slots, request: JobRequest) -> Slots:
     regions = [r for r in slots.regions if _words(r) and _words(r) <= said_words]
     time_range = slots.time_range if request.time_range or TIME_WORDS.search(request.question) else None
     subject = slots.subject
-    if not names_in(slots.subject_as_written) <= _words(slots.subject):
+    named = names_in(request.question) & _words(slots.subject_as_written)  # names the user gave the subject
+    if not named <= _words(slots.subject):
         subject = slots.subject_as_written
     return slots.model_copy(update={"regions": regions, "time_range": time_range, "subject": subject})
 

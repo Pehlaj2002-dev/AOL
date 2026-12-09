@@ -22,6 +22,7 @@ from datetime import date
 from typing import Any
 
 from aol.config import get_settings
+from aol.core.slots import names_in
 from aol.core.state import MAX_SUBAGENTS, JobRequest, Plan
 from aol.harness.models import Models
 from aol.harness.prompts import load_prompt
@@ -90,14 +91,6 @@ def repair(draft: PlanDraft) -> dict[str, Any]:
             angle["budget_share"] = round(angle["budget_share"] / total, 3)
         active[-1]["budget_share"] = round(1 - sum(a["budget_share"] for a in active[:-1]), 3)
     return plan
-
-
-SENTENCE_NAME = re.compile(r"(?<![.!?:]\s)(?<!^)\b[A-Z][\w&-]*[A-Za-z0-9]")
-
-
-def names_in(text: str) -> set[str]:
-    """Capitalised words that do not start a sentence (likely names), lowercased, longer than 3 letters."""
-    return {w for name in SENTENCE_NAME.findall(text.strip()) for w in _words(name)}
 
 
 def borrowed_names(text: str, prompt_text: str, given_text: str) -> set[str]:

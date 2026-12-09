@@ -288,3 +288,15 @@ def test_the_planner_sees_entity_matches_only_when_the_subject_is_unclear() -> N
     matches = [{"title": "Tool A vs Tool B: speed vs safety", "site": "x.example", "snippet": ""}]
     assert "entity_matches" not in planner_context(request, {"subject_ambiguous": False}, matches)
     assert "entity_matches" in planner_context(request, {"subject_ambiguous": True}, matches)
+
+
+def test_a_verb_at_the_start_of_the_request_is_not_taken_for_a_name() -> None:
+    from aol.core.slots import grounded
+
+    # Dec 9: "Compare" counted as a name, so a good subject fell back to the whole request
+    request = JobRequest(question="Compare Alphaflow and Betastack for data pipelines")
+    slots = grounded(
+        _read(subject="Alphaflow and Betastack", subject_as_written="Compare Alphaflow and Betastack"),
+        request,
+    )
+    assert slots.subject == "Alphaflow and Betastack"

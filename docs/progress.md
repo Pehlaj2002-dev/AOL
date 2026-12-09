@@ -30,6 +30,7 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 - [x] Local Jev: autotrust-jev:9b-nvfp4 in Ollama, tested Noul / Choice / Score
 - [x] fill_slots: entity search, Qwen slots, Jev subject check; asks the user instead of assuming
 - [x] Planner prompt + plan schema check (Qwen; code repairs shares, every finding needs an angle, plan checked before HITL review)
+  - Dec 9 check: valid plans for q01–q12 (q13–q15 not run); angle coverage ~61% by hand on held-out q09–q12 (target 80%), accepted for now
 
 ## Fri Dec 11: memory, coverage, budget
 - [x] `memory_lookup` and `check_coverage` (planner does not see memory yet: needs the eval set first)
@@ -48,7 +49,7 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 ## Wed Dec 16: writer and checks
 - [~] Writer prompt (facts / inferences / recommendations) (v4: source kinds, conflicts, real inferences, decision-only recommendations; code drops repeats and weak-only lead sentences; tune after evals)
 - [~] Citation and number/name checks in code (citations, numbers, judge with support + added-reading + relevance questions; names not yet)
-- [ ] Eval runner and scorers
+- [~] Eval runner and scorers (angle recall/precision scorer done but generous: 85% vs ~61% by hand; runner not built)
 
 ## Thu Dec 17: judge
 - [ ] LLM judge, rewrite-once loop, removal flag

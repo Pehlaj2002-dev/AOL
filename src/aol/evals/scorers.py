@@ -1,27 +1,32 @@
 """Eval scorers. Angle recall (PRD §7: >= 80%) and angle precision.
 
-Matched by the text model, one call per ideal angle (prompts/eval_angle_match.md). For each planned angle it
-must first write down what that angle researches, then say whether that is the question's subject and
-whether the angle answers the ideal one. Asked as plain yes/no questions (a Jev Choice per angle, then a
-Noul or Score per pair), both models matched almost anything: 98% recall on plans a human scored near
-60%, and an industry-wide angle scored 4/5 against "the named company's business lines" (Dec 9).
+Two parts:
+1. code: every name the question uses (a company, product, place) must appear in the plan's angles. If one
+   is missing, the plan researches something else (seen Dec 9: "Research Packages Ltd ..." planned as the
+   whole industry) and scores 0.
+2. the text model, one call per ideal angle (prompts/eval_angle_match.md): for each planned angle, what it
+   would find, then whether that answers the ideal angle.
+Tried and dropped (Dec 9): Jev Choice / Noul / Score matched almost anything (98% recall on plans a human
+scored near 60%); asking the text model for "same subject" made it compare angle titles with the question
+and reject everything (0% on a plan with an angle named after the ideal one).
 
 - recall: share of ideal angles some planned angle answers
 - precision: share of planned angles that answer some ideal angle (extra, unasked-for angles lower it)
 """
 
+import json
 from dataclasses import dataclass, field
 
 from pydantic import BaseModel
 
+from aol.core.slots import names_in
 from aol.harness.models import Models
 from aol.harness.prompts import load_prompt
 
 
 class AngleMatch(BaseModel):
     n: int
-    subject: str
-    same_subject: bool
+    finds: str
     answers: bool
 
 
@@ -34,7 +39,15 @@ class AngleScore:
     recall: float
     precision: float
     missed: list[str] = field(default_factory=list)  # ideal angles no planned angle answers
+    missing_names: list[str] = field(default_factory=list)  # names in the question no planned angle has
     extra: list[str] = field(default_factory=list)  # planned angle titles that answer no ideal angle
+
+
+def missing_names(question: str, planned: list[dict[str, object]]) -> list[str]:
+    """Names the question uses (capitalised words, not the first of a sentence) that no planned angle
+    mentions anywhere: the plan researches something other than what the user named."""
+    text = " ".join(json.dumps(a, ensure_ascii=False) for a in planned).lower()
+    return sorted(n for n in names_in(question) if n not in text)
 
 
 def angle_text(angle: dict[str, object]) -> str:
@@ -49,6 +62,10 @@ async def score_angles(
     """Recall and precision of `planned` (plan sub-agents) against `ideal`. Raises ModelError."""
     if not ideal or not planned:
         return AngleScore(recall=0.0, precision=0.0, missed=list(ideal))
+    lost = missing_names(question, planned)
+    if lost:  # every angle is about something else: nothing it finds answers the question asked
+        titles = [str(a.get("title", "")) for a in planned]
+        return AngleScore(recall=0.0, precision=0.0, missed=list(ideal), extra=titles, missing_names=lost)
     listing = "\n".join(f"{n}. {angle_text(a)}" for n, a in enumerate(planned, start=1))
     matched: set[tuple[int, int]] = set()
     for i, ideal_angle in enumerate(ideal):
@@ -58,7 +75,7 @@ async def score_angles(
             values={"question": question, "ideal": ideal_angle, "planned": listing},
         )
         for match in answer.angles:
-            if match.same_subject and match.answers and 1 <= match.n <= len(planned):
+            if match.answers and 1 <= match.n <= len(planned):
                 matched.add((i, match.n - 1))
     covered = {i for i, _ in matched}
     useful = {j for _, j in matched}
