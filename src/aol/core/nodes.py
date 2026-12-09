@@ -33,6 +33,7 @@ from aol.core.slots import (
     search_matches,
 )
 from aol.core.state import MAX_SUBAGENTS, JobRequest, Plan
+from aol.core.writer import MAX_FACTS, WriterInput, cited_fact_ids, write_report
 from aol.harness.models import ModelError, Models
 from aol.mcp_server.contracts import ToolStatus
 
@@ -251,11 +252,36 @@ class Stages:
         return {"notes": notes, "flags": flags}
 
     async def write(self, state: JobState) -> dict[str, Any]:
-        """Day 7: the writer, from angle notes only."""
-        angles = len(state.get("notes", {}))
-        return {
-            "report": f"Report {PLACEHOLDER}: {angles} angle(s) researched; real stages arrive Dec 10-17."
-        }
+        """The writer (core/writer.py), from the angle notes only (FR9). Facts come back through `read_facts`.
+        Never fails the job: unreadable facts or a model failure give a report from the notes and a flag.
+        Placeholder without models and tools."""
+        notes = state.get("notes", {})
+        plan_json = state.get("plan")
+        if self.models is None or self.tools is None or plan_json is None:
+            return {"report": f"Report {PLACEHOLDER}: {len(notes)} angle(s) researched."}
+        plan = Plan.model_validate(plan_json)
+        request = JobRequest.model_validate(state["request"])
+        flags: list[str] = []
+        facts: list[dict[str, Any]] = []
+        fact_ids = cited_fact_ids(notes)[:MAX_FACTS]
+        if fact_ids:
+            read = await self.tools.call("read_facts", {"fact_ids": fact_ids})
+            if read.status is ToolStatus.OK and read.data:
+                facts = list(read.data["facts"])
+            else:
+                flags.append(f"writer: facts unreadable: {read.error or read.status.value}")
+        given = WriterInput(
+            goal=plan.brief.goal,
+            subject=plan.brief.subject,
+            synthesis_questions=plan.synthesis_questions,
+            assumptions=[] if request.human_in_loop else plan.assumptions,
+            notes=notes,
+            facts=facts,
+            report_format=request.report_format,
+            max_output_tokens=get_settings().aol_writer_max_output_tokens,
+        )
+        report, parts, write_flags = await write_report(self.models, given)
+        return {"report": report, "report_parts": parts.to_json(), "flags": flags + write_flags}
 
     async def check_sentences(self, state: JobState) -> VerifyResult:
         """Day 7-8: citations and numbers/names in code, Jev judge for unclear sentences."""

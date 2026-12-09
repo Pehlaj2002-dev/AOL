@@ -106,7 +106,8 @@ class JobState(TypedDict):
     gap_round_used: NotRequired[bool]
     open_gaps: NotRequired[list[str]]  # angles still not answered after the gap round
     notes: NotRequired[dict[str, AngleNote]]  # angle id -> angle note
-    report: NotRequired[str]
+    report: NotRequired[str]  # rendered in the request's report_format
+    report_parts: NotRequired[dict[str, Any]]  # the checked parts, fact ids per sentence (for verify)
     verify: NotRequired[VerifyResult]
     rewrite: NotRequired[bool]  # verify asked for the one rewrite
     rewrite_used: NotRequired[bool]

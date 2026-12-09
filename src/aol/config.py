@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     # Model call limits: keep local model calls short (used by the model adapter and extract_facts, day 3).
     aol_max_output_tokens: int = 2000
     aol_plan_max_output_tokens: int = 5000  # a plan with 8 angles is long
+    aol_writer_max_output_tokens: int = 4000  # the report
     aol_min_angle_rounds: int = 3  # every angle gets at least this many rounds, whatever its share
     aol_gap_reserve: float = Field(
         default=0.2, ge=0, lt=1

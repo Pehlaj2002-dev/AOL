@@ -43,10 +43,10 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 
 ## Tue Dec 15: first report (gate)
 - [x] Coverage check + one gap round, angle notes
-- [ ] First end-to-end report
+- [x] First end-to-end report (writer from angle notes, cited; sentence checks come Dec 16)
 
 ## Wed Dec 16: writer and checks
-- [ ] Writer prompt (facts / inferences / recommendations)
+- [~] Writer prompt (facts / inferences / recommendations) (v2 in use; tune after evals)
 - [ ] Citation and number/name checks in code
 - [ ] Eval runner and scorers
 
