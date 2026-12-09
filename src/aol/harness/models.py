@@ -17,6 +17,7 @@ import json
 import secrets
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import TracebackType
 from typing import Any, Literal, Protocol, Self, TypeVar
 
@@ -24,6 +25,7 @@ import httpx
 from pydantic import BaseModel, ValidationError, create_model
 
 from aol.config import Settings, get_settings
+from aol.harness.model_lock import ModelBusy, ModelLock
 from aol.harness.prompts import Prompt, load_prompt
 from aol.harness.tracing import Tracer
 from aol.mcp_server.untrusted import strip_invisible
@@ -36,6 +38,7 @@ MAX_CONTEXT = 32768  # qwen3:8b handles 40K; more context also means more memory
 CONTEXT_MARGIN = 512
 CUT_MARKER = "\n[… page text cut here to fit the model …]"
 SCORE_LEVELS = 6  # Jev's Score questions always have levels 0-5
+WAIT_NOTE_S = 5.0  # a longer wait for the model lock is shown in the trace
 
 
 class ModelError(Exception):
@@ -205,6 +208,8 @@ class ModelClient:
         self.tracer = tracer or Tracer()
         self._owns_http = http is None
         self.http = http or httpx.AsyncClient(timeout=self.settings.aol_model_timeout_s)
+        lock_file = self.settings.aol_model_lock_file
+        self.lock = ModelLock(Path(lock_file) if lock_file else None, self.settings.aol_model_wait_s)
         self.calls: list[ModelCall] = []
 
     async def __aenter__(self) -> Self:
@@ -378,6 +383,16 @@ class ModelClient:
     # ---- transport ----
 
     async def _post(self, path: str, body: dict[str, Any], model: str) -> dict[str, Any]:
+        """Send one request once this machine's model lock is free; the timeout counts from the send."""
+        try:
+            async with self.lock.hold() as waited_s:
+                if waited_s >= WAIT_NOTE_S:
+                    self.tracer.check("model lock", f"waited {waited_s:.0f} s for another model call")
+                return await self._send(path, body, model)
+        except ModelBusy as exc:
+            raise ModelUnavailable(str(exc)) from None
+
+    async def _send(self, path: str, body: dict[str, Any], model: str) -> dict[str, Any]:
         url = self.settings.ollama_url.rstrip("/") + path
         try:
             response = await self.http.post(url, json=body)

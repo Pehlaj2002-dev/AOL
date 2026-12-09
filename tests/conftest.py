@@ -1,5 +1,10 @@
+import os
 import sys
 from pathlib import Path
+
+# No machine-wide model lock in unit tests (set before any module builds Settings): a running AOL job
+# must not make the test suite wait. tests/test_model_lock.py uses its own lock files.
+os.environ["AOL_MODEL_LOCK_FILE"] = ""
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 

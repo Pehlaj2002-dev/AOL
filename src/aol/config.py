@@ -1,6 +1,8 @@
 """Settings loaded from the environment (.env in development)."""
 
+import tempfile
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr
@@ -17,6 +19,9 @@ class Settings(BaseSettings):
     aol_min_confidence: float = 0.6  # a Jev answer below this goes to the text model instead
     aol_model_timeout_s: float = 180.0  # per call; local models are slow, and the first call loads the model
     aol_model_keep_alive: str = "10m"  # how long Ollama keeps a model loaded after a call
+    # One model call at a time on this machine, across jobs (harness/model_lock.py); "" turns the lock off
+    aol_model_lock_file: str = str(Path(tempfile.gettempdir()) / "aol-model.lock")
+    aol_model_wait_s: float = Field(default=1800.0, gt=0)  # longest wait for another job's model call
     openrouter_api_key: SecretStr = SecretStr("")  # optional backup, not wired yet
 
     aol_search_provider: Literal["tavily", "brave"] = "tavily"
