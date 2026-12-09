@@ -16,13 +16,14 @@ from rich.table import Table
 from aol.config import get_settings
 from aol.core.checkpoint import open_checkpointer
 from aol.core.graph import Graph, build_graph
-from aol.core.jobs import JobStore, open_job_store
+from aol.core.jobs import JobStore, PostgresJobStore, StepSummary, open_job_store
 from aol.core.nodes import Stages
 from aol.core.slots import Tools
 from aol.core.state import Depth, JobRequest, Plan, UserQuestion
 from aol.harness.budget import Budget
 from aol.harness.models import ModelClient
 from aol.harness.registry import connect_registry
+from aol.harness.steps import StepRecorder
 from aol.harness.tracing import Tracer
 from aol.harness.usage import open_usage_log
 
@@ -34,13 +35,13 @@ def _config(job_id: str) -> RunnableConfig:
 
 
 @asynccontextmanager
-async def open_tools(depth: Depth) -> AsyncIterator[Tools]:
+async def open_tools(depth: Depth, tracer: Tracer | None = None) -> AsyncIterator[Tools]:
     """The job's tool registry: the MCP tools server (a subprocess), the job's budget for its depth, and
-    the daily search count when the database is up."""
+    the daily search count when the database is up. `tracer` collects the tool calls (quietly)."""
     url = get_settings().database_url.get_secret_value()
     async with (
         open_usage_log(url) as (usage, _),
-        connect_registry(Budget.for_job(depth), usage=usage) as tools,
+        connect_registry(Budget.for_job(depth), tracer=tracer, usage=usage) as tools,
     ):
         yield tools
 
@@ -51,6 +52,10 @@ NOTHING = {"", "no", "n", "none", "nothing", "-"}
 def say(line: str) -> None:
     """Progress from inside a stage (e.g. each research round), printed as it happens."""
     console.print(f"    [dim]·[/dim] {line}", highlight=False)
+
+
+def warn(line: str) -> None:
+    console.print(f"[yellow]Note:[/yellow] {line}", highlight=False)
 
 
 def describe(node: str, update: dict[str, Any] | None) -> str:
@@ -140,9 +145,32 @@ def ask_review(pause: Interrupt) -> dict[str, str] | None:
 FAILED_EXIT_CODE = 1  # `aol run` / `aol resume` exit with this when the job failed, so scripts can tell
 
 
-async def drive(graph: Graph, job_id: str, first: Any, jobs: JobStore | None, can_resume: bool) -> None:
+async def drive(
+    graph: Graph,
+    job_id: str,
+    first: Any,
+    jobs: JobStore | None,
+    can_resume: bool,
+    recorder: StepRecorder | None = None,
+) -> None:
     """Run the graph until it finishes, pauses for the user, or a stage fails. A failed job ends the command
-    with exit code 1 (a pause for review is not a failure: exit code 0)."""
+    with exit code 1 (a pause for review is not a failure: exit code 0). The trace is saved to agent_steps
+    after every stage and when the command ends (`recorder`)."""
+    try:
+        await _drive(graph, job_id, first, jobs, can_resume, recorder)
+    finally:
+        if recorder is not None:
+            await recorder.flush(jobs, job_id)
+
+
+async def _drive(
+    graph: Graph,
+    job_id: str,
+    first: Any,
+    jobs: JobStore | None,
+    can_resume: bool,
+    recorder: StepRecorder | None,
+) -> None:
     config = _config(job_id)
     pending: Any = first
     try:
@@ -151,6 +179,9 @@ async def drive(graph: Graph, job_id: str, first: Any, jobs: JobStore | None, ca
                 for node, values in update.items():
                     if node != "__interrupt__":
                         console.print(f"  [cyan]▶ {node}[/cyan] ✓  [dim]{describe(node, values)}[/dim]")
+                        if recorder is not None:
+                            recorder.node(node)
+                            await recorder.flush(jobs, job_id)
             state = await graph.aget_state(config)
             if not state.interrupts:
                 break
@@ -191,11 +222,16 @@ def show_outcome(values: dict[str, Any]) -> None:
 async def run_job(request: JobRequest, stages: Stages | None = None) -> str:
     """Start a job: save it, print its id at once (FR1), then run the graph."""
     url = get_settings().database_url.get_secret_value()
+    model_trace, tool_trace = (
+        Tracer(verbose=True),
+        Tracer(),
+    )  # model calls print one line each; tools are quiet
+    recorder = StepRecorder([model_trace, tool_trace], warn=warn)
     async with (
         open_job_store(url) as (jobs, jobs_note),
         open_checkpointer(url) as (saver, saver_note),
-        ModelClient(tracer=Tracer(verbose=True)) as models,  # prints one line per model call
-        open_tools(request.depth) as tools,
+        ModelClient(tracer=model_trace) as models,
+        open_tools(request.depth, tool_trace) as tools,
     ):
         stages = stages or Stages(models=models, tools=tools, progress=say)
         for note in (jobs_note, saver_note):
@@ -205,29 +241,33 @@ async def run_job(request: JobRequest, stages: Stages | None = None) -> str:
         console.print(f"job [bold]{job_id}[/bold]  depth={request.depth}  hitl={request.human_in_loop}")
         graph = build_graph(stages, jobs, saver)
         first = {"job_id": job_id, "request": request.model_dump(mode="json")}
-        await drive(graph, job_id, first, jobs, can_resume=saver_note is None)
+        await drive(graph, job_id, first, jobs, can_resume=saver_note is None, recorder=recorder)
     return job_id
 
 
 async def resume_job(job_id: str) -> None:
     """Continue a paused job (asks for the review again) or a failed one (from its last saved stage)."""
     url = get_settings().database_url.get_secret_value()
+    model_trace, tool_trace = Tracer(verbose=True), Tracer()
+    recorder = StepRecorder([model_trace, tool_trace], warn=warn)
     async with (
         open_job_store(url) as (jobs, _),
         open_checkpointer(url) as (saver, saver_note),
-        ModelClient(tracer=Tracer(verbose=True)) as models,  # prints one line per model call
+        ModelClient(tracer=model_trace) as models,
     ):
         if saver_note:
             console.print(f"[red]Cannot resume:[/red] {saver_note}")
             raise typer.Exit(1)
         row = await jobs.get(job_id) if jobs else None
         depth: Depth = row.depth if row else "standard"  # type: ignore[assignment]
-        async with open_tools(depth) as tools:
+        async with open_tools(depth, tool_trace) as tools:
             stages = Stages(models=models, tools=tools, progress=say)
-            await _resume(build_graph(stages, jobs, saver), job_id, jobs)
+            await _resume(build_graph(stages, jobs, saver), job_id, jobs, recorder)
 
 
-async def _resume(graph: Graph, job_id: str, jobs: JobStore | None) -> None:
+async def _resume(
+    graph: Graph, job_id: str, jobs: JobStore | None, recorder: StepRecorder | None = None
+) -> None:
     state = await graph.aget_state(_config(job_id))
     if not state.values:
         console.print(f"[red]No saved state for job {job_id}.[/red]")
@@ -242,9 +282,9 @@ async def _resume(graph: Graph, job_id: str, jobs: JobStore | None) -> None:
         if answer is None:
             console.print("[yellow]Still paused.[/yellow]")
             return
-        await drive(graph, job_id, Command(resume=answer), jobs, can_resume=True)
+        await drive(graph, job_id, Command(resume=answer), jobs, can_resume=True, recorder=recorder)
     else:
-        await drive(graph, job_id, None, jobs, can_resume=True)
+        await drive(graph, job_id, None, jobs, can_resume=True, recorder=recorder)
 
 
 async def show_status(job_id: str) -> None:
@@ -258,6 +298,7 @@ async def show_status(job_id: str) -> None:
             console.print(f"[red]No job {job_id}.[/red]")
             raise typer.Exit(1)
         state = await build_graph(None, None, saver).aget_state(_config(job_id))
+        summary = await jobs.step_summary(job_id) if isinstance(jobs, PostgresJobStore) else None
     console.print(
         f"job {row.id}\n  question: {row.question}\n  depth: {row.depth}  hitl: {row.human_in_loop}"
     )
@@ -266,3 +307,20 @@ async def show_status(job_id: str) -> None:
         console.print(f"  error: [red]{row.error}[/red]")
     if state.next:
         console.print(f"  next stage: {', '.join(state.next)}  (aol resume {row.id})")
+    if summary is not None:
+        show_trace(summary)
+
+
+def show_trace(s: StepSummary) -> None:
+    """The job's trace in totals, from agent_steps."""
+    if not s.steps:
+        console.print("  trace: none saved")
+        return
+    failed = f"  [red]{s.failed} failed[/red]" if s.failed else ""
+    console.print(
+        f"  trace: {s.steps} steps  ·  {s.model_calls} model calls ({s.tokens_in:,}→{s.tokens_out:,} tokens, "
+        f"{s.model_ms / 1000:.0f} s)  ·  {s.tool_calls} tool calls  ·  {s.checks} checks{failed}"
+    )
+    if s.slowest:
+        slow = ", ".join(f"{name} ({step}) {ms / 1000:.1f} s" for step, name, ms in s.slowest)
+        console.print(f"  slowest: {slow}")

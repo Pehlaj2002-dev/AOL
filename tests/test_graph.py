@@ -215,7 +215,7 @@ async def test_crashed_job_resumes_from_its_last_saved_stage() -> None:
 
 def test_aol_run_streams_every_stage_without_a_database(monkeypatch: pytest.MonkeyPatch) -> None:
     @contextlib.asynccontextmanager
-    async def no_tools(depth: str) -> AsyncIterator[None]:
+    async def no_tools(depth: str, tracer: object = None) -> AsyncIterator[None]:
         yield None
 
     monkeypatch.setattr(cli_jobs, "Stages", lambda **_: Stages())  # placeholder stages: no Ollama
@@ -230,7 +230,7 @@ def test_aol_run_streams_every_stage_without_a_database(monkeypatch: pytest.Monk
 
 def test_aol_run_exits_1_when_the_job_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     @contextlib.asynccontextmanager
-    async def no_tools(depth: str) -> AsyncIterator[None]:
+    async def no_tools(depth: str, tracer: object = None) -> AsyncIterator[None]:
         yield None
 
     monkeypatch.setattr(

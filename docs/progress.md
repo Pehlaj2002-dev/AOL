@@ -33,7 +33,7 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 
 ## Fri Dec 11: memory, coverage, budget
 - [~] `memory_lookup` and `check_coverage` (check_coverage done; memory_lookup next)
-- [ ] Budget guard and trace logger
+- [~] Budget guard and trace logger (trace logger done: agent_steps + aol status)
 - [ ] 15 eval queries (5 local Pakistani) with ideal angles
 
 ## Mon Dec 14: HITL and sub-agents

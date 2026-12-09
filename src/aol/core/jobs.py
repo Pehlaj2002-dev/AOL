@@ -12,6 +12,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from aol.core.job import JobStatus
 from aol.core.state import JobRequest
+from aol.harness.steps import StepRow
 
 CONNECT_TIMEOUT_S = 5
 
@@ -26,6 +27,21 @@ class JobRow:
     error: str | None
     created_at: datetime
     updated_at: datetime
+
+
+@dataclass(frozen=True)
+class StepSummary:
+    """A job's trace in totals (`aol status`)."""
+
+    steps: int
+    model_calls: int
+    tokens_in: int
+    tokens_out: int
+    model_ms: int
+    tool_calls: int
+    checks: int
+    failed: int  # model or tool calls that did not end ok
+    slowest: list[tuple[str, str, int]]  # (step, name, latency_ms), slowest first
 
 
 class JobStore(Protocol):
@@ -82,6 +98,61 @@ class PostgresJobStore:
         if row is None:
             return None
         return JobRow(str(row[0]), row[1], str(row[2]), row[3], str(row[4]), row[5], row[6], row[7])
+
+    async def add_steps(self, job_id: str, rows: list[StepRow]) -> None:
+        """Save trace rows to agent_steps (harness/steps.py)."""
+        params = [
+            (job_id, r.step, r.name, r.prompt_version, r.model, _json(r.input), _json(r.output), r.status,
+             r.tokens_in, r.tokens_out, r.latency_ms)
+            for r in rows
+        ]  # fmt: skip
+        async with self._pool.connection() as conn, conn.cursor() as cursor:
+            await cursor.executemany(_INSERT_STEP, params)
+
+    async def step_summary(self, job_id: str, slowest: int = 3) -> StepSummary:
+        async with self._pool.connection() as conn:
+            totals = await (await conn.execute(_STEP_TOTALS, (job_id,))).fetchone()
+            slow = await (await conn.execute(_SLOWEST, (job_id, slowest))).fetchall()
+        assert totals is not None  # an aggregate always returns one row
+        steps, model_calls, tokens_in, tokens_out, model_ms, tool_calls, checks, failed = (
+            int(v) for v in totals
+        )
+        return StepSummary(
+            steps=steps,
+            model_calls=model_calls,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            model_ms=model_ms,
+            tool_calls=tool_calls,
+            checks=checks,
+            failed=failed,
+            slowest=[(str(step), str(name), int(ms)) for step, name, ms in slow],
+        )
+
+
+_INSERT_STEP = (
+    "insert into agent_steps (job_id, step, name, prompt_version, model, input, output, status, "
+    "tokens_in, tokens_out, latency_ms) values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
+_STEP_TOTALS = """
+select count(*),
+       count(*) filter (where step = 'model'),
+       coalesce(sum(tokens_in), 0),
+       coalesce(sum(tokens_out), 0),
+       coalesce(sum(latency_ms) filter (where step = 'model'), 0),
+       count(*) filter (where step = 'tool'),
+       count(*) filter (where step = 'check'),
+       count(*) filter (where step in ('model', 'tool') and status not in ('ok', 'retried'))
+from agent_steps where job_id = %s
+"""
+_SLOWEST = (
+    "select step, name, latency_ms from agent_steps where job_id = %s and latency_ms is not null "
+    "order by latency_ms desc limit %s"
+)
+
+
+def _json(value: dict[str, object] | None) -> Jsonb | None:
+    return Jsonb(value) if value is not None else None
 
 
 @asynccontextmanager

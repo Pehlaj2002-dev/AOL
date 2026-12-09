@@ -120,3 +120,37 @@ async def test_snapshot_by_id_and_facts_saved_once() -> None:
         with psycopg.connect(DB, autocommit=True) as conn:
             conn.execute("delete from pages where url like %s", (f"https://{host}/%",))
             conn.execute("delete from domains where host = %s", (host,))
+
+
+async def test_trace_steps_are_saved_and_summed() -> None:
+    from aol.core.jobs import PostgresJobStore, open_job_store
+    from aol.core.state import JobRequest
+    from aol.harness.steps import StepRow
+
+    async with open_job_store(DB) as (jobs, note):
+        assert isinstance(jobs, PostgresJobStore), note
+        job_id = await jobs.create(JobRequest(question="aol-test trace steps"))
+        try:
+            await jobs.add_steps(
+                job_id,
+                [
+                    StepRow(step="model", name="planner", prompt_version="v2", model="qwen3:8b", status="ok",
+                            latency_ms=57_000, tokens_in=2600, tokens_out=1100),
+                    StepRow(step="tool", name="search", status="ok", latency_ms=900, input={"query": "q"},
+                            output={"summary": "5 hits", "error": None}),
+                    StepRow(step="tool", name="fetch", status="error", latency_ms=60_000),
+                    StepRow(step="check", name="model lock", status="refused", output={"why": "waited"}),
+                    StepRow(step="node", name="plan", status="ok"),
+                ],
+            )  # fmt: skip
+            s = await jobs.step_summary(job_id)
+            assert (s.steps, s.model_calls, s.tool_calls, s.checks, s.failed) == (5, 1, 2, 1, 1)
+            assert (s.tokens_in, s.tokens_out, s.model_ms) == (2600, 1100, 57_000)
+            assert s.slowest == [
+                ("tool", "fetch", 60_000),
+                ("model", "planner", 57_000),
+                ("tool", "search", 900),
+            ]
+        finally:
+            with psycopg.connect(DB) as conn:
+                conn.execute("delete from jobs where id = %s", (job_id,))  # agent_steps cascade
