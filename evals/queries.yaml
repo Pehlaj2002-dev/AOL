@@ -1,6 +1,10 @@
 # Evaluation set: 15 queries (5 local Pakistani topics), each with human-written ideal angles.
 # Angle recall = share of ideal angles matched by the planner's sub-agents (LLM-matched).
-# TODO(day 4): complete to 15 queries. Keep them stable; add new ones, don't edit old ones.
+# Keep them stable: add new ones, don't edit old ones (a changed query breaks the comparison between tags).
+# Mix on purpose: 5 local Pakistani topics, every depth, questions that ask for a decision (recommendations
+# expected) and ones that only ask to understand, topics with conflicting sources, thin topics where
+# "couldn't verify" is the right answer, and fast-moving news. Ideal angles are what a careful human
+# researcher would cover; 3 for quick, 4-5 for standard, 5-6 for deep.
 
 - id: q01
   question: "Research Packages Ltd for a pitch on AI-based quality inspection in packaging lines"
@@ -49,3 +53,99 @@
     - Privacy, regulation and consent
     - Costs and implementation barriers
     - Evidence quality (trials vs vendor claims)
+- id: q06
+  question: "What is the current status of the K-IV water project for Karachi?"
+  depth: standard
+  local: true
+  ideal_angles:
+    - Project scope and planned water capacity
+    - Timeline, delays and the current phase
+    - Funding sources and cost changes
+    - Contractors, agencies and recent milestones
+    - Problems and criticism reported
+- id: q07
+  question: "How has Pakistan's rooftop solar net-metering policy changed, and what does it mean for households?"
+  depth: standard
+  local: true
+  ideal_angles:
+    - The policy changes, who made them and when (buyback rates, billing method)
+    - Reasons given by the government and regulator
+    - Effect on household payback and electricity bills
+    - Reaction from consumers, installers and industry
+    - Growth of rooftop solar and panel imports
+- id: q08
+  question: "What does the Tavily search API cost per month and what are its free tier limits?"
+  depth: quick
+  local: false
+  ideal_angles:
+    - Paid plans and their monthly prices and credits
+    - Free tier credits and limits
+    - Credit cost per request type (basic, advanced, extract)
+- id: q09
+  question: "Pakistan and India history and relations"
+  depth: standard
+  local: false
+  ideal_angles:
+    - Partition and the wars between the two countries
+    - The Kashmir dispute
+    - Agreements and treaties (Simla, Indus Waters) and their status
+    - Peace efforts and periods of improved ties
+    - Current state of relations after the most recent crisis
+- id: q10
+  question: "Does intermittent fasting lead to more weight loss than ordinary calorie restriction?"
+  depth: deep
+  local: false
+  ideal_angles:
+    - Randomized trials comparing intermittent fasting with calorie restriction
+    - Meta-analyses and systematic reviews
+    - Effects beyond weight (blood sugar, cholesterol, muscle)
+    - Adherence and drop-out
+    - Safety and who should avoid it
+    - Quality and limits of the evidence
+- id: q11
+  question: "Should a small team use PostgreSQL with pgvector or a dedicated vector database for a RAG app with under 10 million vectors?"
+  depth: standard
+  local: false
+  ideal_angles:
+    - Query speed and recall at this scale
+    - Operations, hosting and cost
+    - Features (metadata filtering, hybrid search, index types)
+    - Limits and the point where a dedicated database pays off
+    - Reports from teams that chose either option
+- id: q12
+  question: "What does the EU AI Act require from providers of general-purpose AI models, and when do the obligations apply?"
+  depth: standard
+  local: false
+  ideal_angles:
+    - Obligations for all general-purpose model providers
+    - Extra duties for models with systemic risk
+    - Dates when each obligation applies
+    - Code of practice and guidance from the AI Office
+    - Penalties and enforcement
+- id: q13
+  question: "Why did Silicon Valley Bank collapse in 2023?"
+  depth: quick
+  local: false
+  ideal_angles:
+    - Causes (bond losses from rising rates, concentrated uninsured deposits)
+    - Timeline of the deposit run
+    - Response of regulators and the government
+- id: q14
+  question: "How many vaquita porpoises are left and what is being done to protect them?"
+  depth: quick
+  local: false
+  ideal_angles:
+    - Latest population estimates and how they were made
+    - Main threats (gillnets, illegal totoaba fishing)
+    - Protection measures and how well they are enforced
+- id: q15
+  question: "Brief on Shopify's AI features for merchants, for a competitor analysis"
+  depth: deep
+  local: false
+  ideal_angles:
+    - AI features launched and when
+    - What each feature does for merchants
+    - Adoption and results reported
+    - Pricing and which plans include them
+    - Models and partners behind the features
+    - How they compare with competing platforms
