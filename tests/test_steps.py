@@ -76,3 +76,14 @@ async def test_without_a_database_rows_are_dropped_quietly() -> None:
     recorder.node("plan")
     await recorder.flush(None, "job-1")
     assert recorder.pending() == []
+
+
+def test_status_offers_resume_outright_only_for_paused_or_failed_jobs() -> None:
+    from aol.cli.jobs import resume_hint
+
+    assert (
+        resume_hint("failed", ["research"], "j1") == "  next stage: research  (continue with: aol resume j1)"
+    )
+    assert "continue with: aol resume j1" in resume_hint("awaiting_confirmation", ["review"], "j1")
+    running = resume_hint("researching", ["research", "research"], "j1")
+    assert running == "  running: research  (if its process has stopped, continue with: aol resume j1)"

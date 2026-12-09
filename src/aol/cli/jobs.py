@@ -306,9 +306,21 @@ async def show_status(job_id: str) -> None:
     if row.error:
         console.print(f"  error: [red]{row.error}[/red]")
     if state.next:
-        console.print(f"  next stage: {', '.join(state.next)}  (aol resume {row.id})")
+        console.print(resume_hint(row.status, list(state.next), row.id))
     if summary is not None:
         show_trace(summary)
+
+
+WAITING_STATUSES = frozenset({"awaiting_confirmation", "failed"})
+
+
+def resume_hint(status: str, next_stages: list[str], job_id: str) -> str:
+    """Where the job stands. `aol resume` is offered outright only for a paused or failed job: a job in any
+    other status may still be running (its own process), or may have died without saying so."""
+    stages = ", ".join(dict.fromkeys(next_stages))
+    if status in WAITING_STATUSES:
+        return f"  next stage: {stages}  (continue with: aol resume {job_id})"
+    return f"  running: {stages}  (if its process has stopped, continue with: aol resume {job_id})"
 
 
 def show_trace(s: StepSummary) -> None:
