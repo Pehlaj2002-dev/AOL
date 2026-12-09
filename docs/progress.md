@@ -32,7 +32,7 @@ Live checklist, shown in the "AOL progress" panel beside the chat. Edit it by ha
 - [x] Planner prompt + plan schema check (Qwen; code repairs shares, every finding needs an angle, plan checked before HITL review)
 
 ## Fri Dec 11: memory, coverage, budget
-- [~] `memory_lookup` and `check_coverage` (check_coverage done; memory_lookup next)
+- [x] `memory_lookup` and `check_coverage` (planner does not see memory yet: needs the eval set first)
 - [~] Budget guard and trace logger (trace logger done: agent_steps + aol status)
 - [ ] 15 eval queries (5 local Pakistani) with ideal angles
 

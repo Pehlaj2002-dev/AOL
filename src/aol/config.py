@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     ollama_url: str = "http://127.0.0.1:11434"
     aol_text_model: str = "qwen3:8b"  # every call that writes text (planner, sub-agents, extract, writer)
     aol_decision_model: str = "autotrust-jev:9b-nvfp4"  # typed decisions (coverage, judge, brief check)
+    aol_embed_model: str = "qwen3-embedding:0.6b"  # memory: facts and lookups (1024-dim vectors)
     aol_min_confidence: float = 0.6  # a Jev answer below this goes to the text model instead
     aol_model_timeout_s: float = 180.0  # per call; local models are slow, and the first call loads the model
     aol_model_keep_alive: str = "10m"  # how long Ollama keeps a model loaded after a call

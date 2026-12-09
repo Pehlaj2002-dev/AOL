@@ -42,6 +42,8 @@ SHOWN_FACTS = 15
 SNIPPET_CHARS = 200
 QUESTION_CHARS = 480  # extract_facts takes at most 500
 KNOWN_FACTS = 25  # facts passed to extract_facts so it skips repeats
+MEMORY_FACTS = 15  # facts recalled from memory at the start of round 1 (FR14)
+MIN_REUSED_FACTS = 3  # an angle the planner marked reuse_memory skips research only with this many
 
 Progress = Callable[[str], None]
 
@@ -84,6 +86,7 @@ class AngleRun:
     hits: list[Hit] = field(default_factory=list)
     read: dict[int, str] = field(default_factory=dict)  # hit number -> what happened
     facts: dict[str, str] = field(default_factory=dict)  # fact id -> statement
+    recalled: int = 0  # how many of `facts` came from memory, not from pages read now
     rounds: int = 0
     stopped: str = ""
     flags: list[str] = field(default_factory=list)
@@ -178,8 +181,12 @@ class Researcher:
         budget.rounds = max(budget.rounds, get_settings().aol_min_angle_rounds)
         run = AngleRun(angle=angle, budget=budget)
         if task["round"] == 1:
-            await self._search(run, angle.search_hints.queries[:MAX_SEED_QUERIES])
-            self._say(run, f"started: {len(run.queries)} searches, {len(run.hits)} results")
+            await self._recall(run)
+            if angle.reuse_memory and run.recalled >= MIN_REUSED_FACTS:
+                run.stopped = "reused from memory"
+            else:
+                await self._search(run, angle.search_hints.queries[:MAX_SEED_QUERIES])
+                self._say(run, f"started: {len(run.queries)} searches, {len(run.hits)} results")
         stalls = 0
         while not run.stopped:
             if budget.remaining()["rounds"] <= 0:
@@ -210,8 +217,9 @@ class Researcher:
         pages_read = sum(1 for what in run.read.values() if what.endswith("fact(s)"))
         if not fact_ids and run.stopped.startswith(("done", "no more actions")):
             run.stopped = f"nothing found to read ({run.stopped})"
+        from_memory = f"{run.recalled} facts from memory, " if run.recalled else ""
         summary = (
-            f"{len(run.facts)} new facts from {pages_read} pages read, "
+            f"{from_memory}{len(run.facts) - run.recalled} new facts from {pages_read} pages read, "
             f"{len(run.queries)} searches, {run.rounds} rounds; stopped: {run.stopped or 'budget'}"
         )
         self._say(run, summary)
@@ -219,6 +227,25 @@ class Researcher:
             angle_id=angle.id, round=task["round"], coverage="pending", fact_ids=fact_ids, summary=summary
         )
         return result, run.flags
+
+    async def _recall(self, run: AngleRun) -> None:
+        """Memory (FR14): facts saved by earlier jobs, close to this angle and fresh enough for it, are
+        counted as already found. The sub-agent sees them, so it can read less or stop sooner."""
+        angle = run.angle
+        query = " ".join([angle.objective, *angle.key_questions])
+        args = {"query": query, "max_age_days": angle.freshness_days, "limit": MEMORY_FACTS}
+        result = await self.tools.call("memory_lookup", args)
+        if result.status is not ToolStatus.OK:
+            run.flags.append(f"research {angle.id}: memory skipped: {result.error or result.status.value}")
+            return
+        facts = result.data.get("facts", [])
+        for fact in facts:
+            run.facts[str(fact["id"])] = str(fact["statement"])
+        run.recalled = len(run.facts)
+        if facts:
+            newest = min(int(f.get("age_days", 0)) for f in facts)
+            window = angle.freshness_days
+            self._say(run, f"memory: {len(facts)} facts (newest {newest} days old, window {window} days)")
 
     def _say(self, run: AngleRun, line: str) -> None:
         self.progress(f"{run.angle.id}: {line}")

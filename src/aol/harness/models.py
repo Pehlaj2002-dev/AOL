@@ -39,6 +39,10 @@ CONTEXT_MARGIN = 512
 CUT_MARKER = "\n[… page text cut here to fit the model …]"
 SCORE_LEVELS = 6  # Jev's Score questions always have levels 0-5
 WAIT_NOTE_S = 5.0  # a longer wait for the model lock is shown in the trace
+EMBED_DIMS = 1024  # qwen3-embedding:0.6b; fact_embeddings.embedding is vector(1024)
+# qwen3-embedding works best with an instruction on the query side only; saved facts are embedded as they are
+EMBED_QUERY_INSTRUCTION = "Instruct: Given a research question, retrieve facts that help answer it\nQuery: "
+EmbedKind = Literal["query", "document"]
 
 
 class ModelError(Exception):
@@ -142,6 +146,8 @@ class Models(Protocol):
     ) -> T: ...
 
     async def decide(self, state: str, questions: dict[str, Question]) -> dict[str, Decision]: ...
+
+    async def embed(self, texts: list[str], kind: EmbedKind = "document") -> list[list[float]]: ...
 
 
 @dataclass
@@ -299,6 +305,36 @@ class ModelClient:
             },
         }
         return await self._post("/api/chat", body, s.aol_text_model)
+
+    # ---- embedding model ----
+
+    async def embed(self, texts: list[str], kind: EmbedKind = "document") -> list[list[float]]:
+        """One vector per text (EMBED_DIMS long), from the local embedding model (memory, FR14).
+        `query` adds the retrieval instruction; `document` (a fact to save) is embedded as it is."""
+        s = self.settings
+        inputs = [EMBED_QUERY_INSTRUCTION + t if kind == "query" else t for t in texts]
+        call = ModelCall(name="embed", model=s.aol_embed_model, status="ok", detail={"texts": len(texts)})
+        started = time.perf_counter()
+        try:
+            body = {"model": s.aol_embed_model, "input": inputs, "keep_alive": s.aol_model_keep_alive}
+            data = await self._post("/api/embed", body, s.aol_embed_model)
+            call.tokens_in = int(data.get("prompt_eval_count", 0))
+            vectors = data.get("embeddings")
+            if (
+                not isinstance(vectors, list)
+                or len(vectors) != len(texts)
+                or any(not isinstance(v, list) or len(v) != EMBED_DIMS for v in vectors)
+            ):
+                call.status = "invalid"
+                raise ModelOutputInvalid(
+                    f"{s.aol_embed_model}: expected {len(texts)} vectors of {EMBED_DIMS} numbers"
+                )
+            return [[float(x) for x in v] for v in vectors]
+        except ModelUnavailable:
+            call.status = "unavailable"
+            raise
+        finally:
+            self._record(call, started)
 
     # ---- decision model ----
 

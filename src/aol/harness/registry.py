@@ -47,6 +47,7 @@ TIMEOUTS_S: dict[str, float] = {
     "fetch": 60.0,
     "extract_facts": 400.0,
     "check_coverage": 300.0,
+    "memory_lookup": 120.0,  # the embedding model may first have to load
 }
 DEFAULT_TIMEOUT_S = 60.0
 RETRIES = 1  # extra attempts after a timeout or a broken connection

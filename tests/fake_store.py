@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from aol.mcp_server.contracts import ToolStatus
-from aol.mcp_server.store import NewFact, NewSnapshot, StoredFact, StoredSnapshot, StoreError
+from aol.mcp_server.store import MemoryFact, NewFact, NewSnapshot, StoredFact, StoredSnapshot, StoreError
 
 
 class FakeStore:
@@ -12,6 +12,7 @@ class FakeStore:
         self.snapshots: list[StoredSnapshot] = []
         self.saved_facts: dict[str, NewFact] = {}
         self.cache_lookups: list[str] = []
+        self.embeddings: dict[str, tuple[str, list[float]]] = {}  # fact id -> (model, vector)
         self.broken = broken
 
     async def save(self, snapshot: NewSnapshot) -> str:
@@ -80,3 +81,31 @@ class FakeStore:
                 )
             )
         return out
+
+    async def save_embeddings(self, vectors: dict[str, list[float]], model: str) -> None:
+        if self.broken:
+            raise StoreError("could not save embeddings: OperationalError")
+        for fact_id, vector in vectors.items():
+            self.embeddings[fact_id] = (model, vector)
+
+    async def similar_facts(
+        self, vector: list[float], model: str, max_age: timedelta, limit: int
+    ) -> list[MemoryFact]:
+        if self.broken:
+            raise StoreError("could not search memory: OperationalError")
+        found = []
+        for fact_id, (used, saved) in self.embeddings.items():
+            [fact] = await self.facts([fact_id])
+            snapshot = next(s for s in self.snapshots if s.id == self.saved_facts[fact_id].snapshot_id)
+            if used != model or snapshot.fetched_at <= datetime.now(UTC) - max_age:
+                continue
+            similarity = sum(a * b for a, b in zip(vector, saved, strict=True))
+            found.append(
+                MemoryFact(**fact.model_dump(), fetched_at=snapshot.fetched_at, similarity=similarity)
+            )
+        return sorted(found, key=lambda f: -f.similarity)[:limit]
+
+    async def facts_without_embeddings(self, model: str, limit: int) -> list[tuple[str, str]]:
+        missing = [(i, f.statement) for i, f in self.saved_facts.items()
+                   if self.embeddings.get(i, ("", []))[0] != model]  # fmt: skip
+        return missing[:limit]

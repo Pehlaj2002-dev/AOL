@@ -24,6 +24,7 @@ from aol.harness.prompts import load_prompt
 from aol.mcp_server.contracts import ExtractedFact, ToolResult, ToolStatus
 from aol.mcp_server.quotes import find_quote
 from aol.mcp_server.store import NewFact, PageStore, StoredSnapshot, StoreError
+from aol.mcp_server.tools.memory import embed_facts
 from aol.mcp_server.untrusted import guard_for_agent
 
 MAX_FACTS = 12  # per page; more than this is usually the model copying the page
@@ -187,6 +188,8 @@ async def extract_facts(
     except StoreError as exc:
         return _fail(ToolStatus.ERROR, str(exc), started)
 
+    memory_error = await embed_facts(store, models, {i: f.statement for i, f in zip(ids, kept, strict=True)})
+
     max_chars = get_settings().aol_extract_max_input_tokens * CHARS_PER_TOKEN
     data: dict[str, Any] = {
         "snapshot_id": snapshot.id,
@@ -199,4 +202,6 @@ async def extract_facts(
         "injection_flags": snapshot.injection_flags,
         "cut": len(snapshot.text) > max_chars,
     }
+    if memory_error:
+        data["memory_error"] = memory_error
     return ToolResult(status=ToolStatus.OK, data=data, latency_ms=int((time.perf_counter() - started) * 1000))

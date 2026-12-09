@@ -157,3 +157,38 @@ async def test_trace_steps_are_saved_and_summed() -> None:
         finally:
             with psycopg.connect(DB) as conn:
                 conn.execute("delete from jobs where id = %s", (job_id,))  # agent_steps cascade
+
+
+async def test_memory_finds_close_facts_by_vector_within_the_window() -> None:
+    from datetime import timedelta
+
+    from aol.harness.models import EMBED_DIMS
+
+    host = f"aol-test-{uuid.uuid4().hex[:8]}.example"
+    model = f"test-model-{uuid.uuid4().hex[:6]}"  # only vectors from this model are compared
+    near = [1.0] + [0.0] * (EMBED_DIMS - 1)
+    far = [0.0, 1.0] + [0.0] * (EMBED_DIMS - 2)
+    try:
+        async with open_page_store(DB) as (store, note):
+            assert store is not None, note
+            sid = await store.save(
+                NewSnapshot(url=f"https://{host}/p", status=ToolStatus.OK, text="Apex a. Apex b.")
+            )
+            ids = await store.save_facts(
+                [NewFact(snapshot_id=sid, statement="near", quote="Apex a.", quote_start=0, quote_end=7),
+                 NewFact(snapshot_id=sid, statement="far", quote="Apex b.", quote_start=8, quote_end=15)]
+            )  # fmt: skip
+            await store.save_embeddings({ids[0]: near, ids[1]: far}, model)
+            found = await store.similar_facts(near, model, timedelta(days=1), 5)
+            assert [f.statement for f in found] == ["near", "far"]
+            assert found[0].similarity == pytest.approx(1.0)
+            assert found[1].similarity == pytest.approx(0.0)
+            assert found[0].url == f"https://{host}/p"
+            assert await store.similar_facts(near, "another-model", timedelta(days=1), 5) == []
+            missing = dict(await store.facts_without_embeddings(model, 10_000))
+            assert ids[0] not in missing
+    finally:
+        with psycopg.connect(DB) as conn:
+            conn.execute(
+                "delete from pages where domain_id in (select id from domains where host = %s)", (host,)
+            )

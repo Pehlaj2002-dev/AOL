@@ -35,8 +35,9 @@ class ScriptedTools:
     """search: two hits per query (one with the provider's saved text); fetch: ok unless the URL has
     'blocked'; extract_facts: one fact per snapshot."""
 
-    def __init__(self) -> None:
+    def __init__(self, memory: list[dict[str, Any]] | None = None) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.memory = memory or []  # what memory_lookup finds
 
     async def call(self, name: str, args: dict[str, Any]) -> ToolResult:
         self.calls.append((name, args))
@@ -61,6 +62,8 @@ class ScriptedTools:
             return ToolResult(
                 status=ToolStatus.OK, data={"facts": [{"id": f"f-{sid}", "fact": f"fact from {sid}"}]}
             )
+        if name == "memory_lookup":
+            return ToolResult(status=ToolStatus.OK, data={"facts": self.memory, "below_cutoff": 0})
         return ToolResult(status=ToolStatus.INVALID_INPUT, error="unknown tool")
 
     def names(self) -> list[str]:
@@ -112,7 +115,7 @@ async def test_unknown_numbers_and_repeated_queries_are_ignored() -> None:
     searches = [a["query"] for n, a in tools.calls if n == "search"]
     assert searches == ["Claude Opus 5.1 pricing", "Opus 5.1 API price", "new query"]
     # round 1 read nothing (99 is unknown); the reads after it are the no-facts policy refusing "done"
-    assert tools.names()[:3] == ["search", "search", "search"]
+    assert tools.names()[:4] == ["memory_lookup", "search", "search", "search"]
 
 
 async def test_done_with_no_facts_is_refused_while_results_are_left() -> None:

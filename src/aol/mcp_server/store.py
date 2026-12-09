@@ -75,6 +75,13 @@ class StoredFact(BaseModel):
     injection_flags: list[str] = Field(default_factory=list)
 
 
+class MemoryFact(StoredFact):
+    """A saved fact found by meaning (memory_lookup), with when its page was read."""
+
+    fetched_at: datetime
+    similarity: float  # cosine similarity to the query, 0..1
+
+
 class PageStore(Protocol):
     async def save(self, snapshot: NewSnapshot) -> str:
         """Save one snapshot (creating its domain and page rows if new). Returns the snapshot id."""
@@ -90,6 +97,20 @@ class PageStore(Protocol):
 
     async def facts(self, fact_ids: list[str]) -> list[StoredFact]:
         """Saved facts by id, in the order asked; unknown ids are left out."""
+        ...
+
+    async def save_embeddings(self, vectors: dict[str, list[float]], model: str) -> None:
+        """Save one vector per fact id (replacing an older one)."""
+        ...
+
+    async def similar_facts(
+        self, vector: list[float], model: str, max_age: timedelta, limit: int
+    ) -> list[MemoryFact]:
+        """Facts whose embedding (from `model`) is closest to `vector`, from pages read within `max_age`."""
+        ...
+
+    async def facts_without_embeddings(self, model: str, limit: int) -> list[tuple[str, str]]:
+        """(id, statement) of facts with no vector from `model` yet: for the backfill."""
         ...
 
     async def save_facts(self, facts: list[NewFact]) -> list[str]:
@@ -173,6 +194,37 @@ where f.id = any(%(ids)s::uuid[])
 """
 
 
+_SAVE_EMBEDDING_SQL = """
+insert into fact_embeddings (fact_id, model, embedding) values (%s, %s, %s::vector)
+on conflict (fact_id) do update set model = excluded.model, embedding = excluded.embedding
+"""
+
+_SIMILAR_SQL = """
+select f.id::text as id, f.statement, f.quote, f.event_date, coalesce(s.final_url, pg.url) as url,
+       s.injection_flags, s.fetched_at, 1 - (e.embedding <=> %(v)s::vector) as similarity
+from fact_embeddings e
+join facts f on f.id = e.fact_id
+join page_snapshots s on s.id = f.snapshot_id
+join pages pg on pg.id = s.page_id
+where e.model = %(model)s and s.fetched_at > now() - %(max_age)s
+order by e.embedding <=> %(v)s::vector
+limit %(limit)s
+"""
+
+_WITHOUT_EMBEDDINGS_SQL = """
+select f.id::text, f.statement from facts f
+left join fact_embeddings e on e.fact_id = f.id
+where e.fact_id is null or e.model <> %s
+order by f.created_at
+limit %s
+"""
+
+
+def vector_literal(vector: list[float]) -> str:
+    """pgvector's text form: `[0.1,0.2,…]`."""
+    return "[" + ",".join(f"{x:.7g}" for x in vector) + "]"
+
+
 def is_uuid(value: str) -> bool:
     try:
         uuid.UUID(value)
@@ -246,6 +298,37 @@ class PostgresPageStore:
             raise StoreError(f"could not read facts: {type(exc).__name__}") from exc
         by_id = {row["id"]: StoredFact.model_validate(row) for row in rows}
         return [by_id[i] for i in ids if i in by_id]
+
+    async def save_embeddings(self, vectors: dict[str, list[float]], model: str) -> None:
+        rows = [(fact_id, model, vector_literal(v)) for fact_id, v in vectors.items() if is_uuid(fact_id)]
+        if not rows:
+            return
+        try:
+            async with self._pool.connection() as conn, conn.cursor() as cur:
+                await cur.executemany(_SAVE_EMBEDDING_SQL, rows)
+        except psycopg.Error as exc:
+            raise StoreError(f"could not save embeddings: {type(exc).__name__}") from exc
+
+    async def similar_facts(
+        self, vector: list[float], model: str, max_age: timedelta, limit: int
+    ) -> list[MemoryFact]:
+        params = {"v": vector_literal(vector), "model": model, "max_age": max_age, "limit": limit}
+        try:
+            async with self._pool.connection() as conn:
+                cur = conn.cursor(row_factory=dict_row)
+                await cur.execute(_SIMILAR_SQL, params)
+                rows = await cur.fetchall()
+        except psycopg.Error as exc:
+            raise StoreError(f"could not search memory: {type(exc).__name__}") from exc
+        return [MemoryFact.model_validate(row) for row in rows]
+
+    async def facts_without_embeddings(self, model: str, limit: int) -> list[tuple[str, str]]:
+        try:
+            async with self._pool.connection() as conn:
+                rows = await (await conn.execute(_WITHOUT_EMBEDDINGS_SQL, (model, limit))).fetchall()
+        except psycopg.Error as exc:
+            raise StoreError(f"could not list facts to embed: {type(exc).__name__}") from exc
+        return [(str(fact_id), str(statement)) for fact_id, statement in rows]
 
     async def save_facts(self, facts: list[NewFact]) -> list[str]:
         ids: list[str] = []
