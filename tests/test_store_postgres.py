@@ -140,11 +140,14 @@ async def test_trace_steps_are_saved_and_summed() -> None:
                             output={"summary": "5 hits", "error": None}),
                     StepRow(step="tool", name="fetch", status="error", latency_ms=60_000),
                     StepRow(step="check", name="model lock", status="refused", output={"why": "waited"}),
+                    StepRow(step="tool", name="search", status="refused", latency_ms=0),
+                    StepRow(step="tool", name="fetch", status="blocked", latency_ms=300),
                     StepRow(step="node", name="plan", status="ok"),
                 ],
             )  # fmt: skip
             s = await jobs.step_summary(job_id)
-            assert (s.steps, s.model_calls, s.tool_calls, s.checks, s.failed) == (5, 1, 2, 1, 1)
+            assert (s.steps, s.model_calls, s.tool_calls, s.checks) == (7, 1, 4, 1)
+            assert (s.failed, s.refused) == (1, 1)  # a blocked page is an outcome, not a failure
             assert (s.tokens_in, s.tokens_out, s.model_ms) == (2600, 1100, 57_000)
             assert s.slowest == [
                 ("tool", "fetch", 60_000),

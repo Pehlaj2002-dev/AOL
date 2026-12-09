@@ -329,9 +329,10 @@ def show_trace(s: StepSummary) -> None:
         console.print("  trace: none saved")
         return
     failed = f"  [red]{s.failed} failed[/red]" if s.failed else ""
+    refused = f"  ·  {s.refused} refused by the budget" if s.refused else ""
     console.print(
         f"  trace: {s.steps} steps  ·  {s.model_calls} model calls ({s.tokens_in:,}→{s.tokens_out:,} tokens, "
-        f"{s.model_ms / 1000:.0f} s)  ·  {s.tool_calls} tool calls  ·  {s.checks} checks{failed}"
+        f"{s.model_ms / 1000:.0f} s)  ·  {s.tool_calls} tool calls{refused}  ·  {s.checks} checks{failed}"
     )
     if s.slowest:
         slow = ", ".join(f"{name} ({step}) {ms / 1000:.1f} s" for step, name, ms in s.slowest)
